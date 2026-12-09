@@ -1,4 +1,6 @@
-#define AppVersion "1.1.0"
+#define VersionFile FileOpen(SourcePath + "\..\VERSION")
+#define AppVersion Trim(FileRead(VersionFile))
+#expr FileClose(VersionFile)
 
 [Setup]
 AppId=ImageMagic.Studio
@@ -23,6 +25,7 @@ AppMutex=Local\ImageMagic.InstalledLauncher
 CloseApplications=no
 
 [Files]
+Source: "..\models.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\setup.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\launch_studio.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\ImageMagic.exe"; DestDir: "{app}"; Flags: ignoreversion

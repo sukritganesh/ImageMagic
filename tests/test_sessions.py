@@ -15,7 +15,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.output = Path(temp.name) / "ImageMagic"
+        self.output = Path(temp.name).resolve() / "ImageMagic"
         routes = web.RouteTableDef()
         self.running = []
         self.pending = []
@@ -38,6 +38,12 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.client = TestClient(TestServer(app, host="127.0.0.1"))
         await self.client.start_server()
         self.addAsyncCleanup(self.client.close)
+
+    async def test_desktop_assets_leave_session_api_available(self):
+        for asset in ("sessions.html", "studio.html", "style.css", "favicon.svg"):
+            self.assertEqual((await self.client.get("/studio/desktop/" + asset)).status, 200)
+        self.assertEqual((await self.client.get("/studio/desktop/storage.py")).status, 404)
+        self.assertEqual(await (await self.client.get("/studio/api/sessions")).json(), [])
 
     async def create_session(self, name):
         response = await self.client.post("/studio/sessions", data={"name": name}, allow_redirects=False)

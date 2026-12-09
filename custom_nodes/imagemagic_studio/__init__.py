@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 import subprocess
+import sys
 import time
 import uuid
 from functools import lru_cache
@@ -131,6 +132,14 @@ def session_info(session):
             "available": session.available()}
 
 
+@routes.get(r"/studio/desktop/{asset:sessions\.html|studio\.html|style\.css|favicon\.svg}")
+async def desktop_asset(request):
+    path = ROOT / "desktop_ui" / request.match_info["asset"]
+    if not path.is_file():
+        raise web.HTTPNotFound()
+    return web.FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
 @routes.get("/studio")
 @routes.get("/studio/api/sessions")
 async def studio(request):
@@ -162,22 +171,30 @@ async def choose_folder(request):
     if picker_lock.locked():
         raise web.HTTPConflict(text="A folder chooser is already open.")
     async with picker_lock:
-        command = (
-            "Add-Type -AssemblyName System.Windows.Forms; "
-            "$d=New-Object Windows.Forms.FolderBrowserDialog; "
-            "$d.Description='Choose where to create the ImageMagic session folder'; "
-            "$owner=New-Object Windows.Forms.Form; $owner.TopMost=$true; "
-            "try { if($d.ShowDialog($owner) -eq 'OK'){"
-            "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); "
-            "[Console]::Write($d.SelectedPath)} } finally {$d.Dispose(); $owner.Dispose()}"
-        )
+        options = {}
+        if sys.platform == "win32":
+            script = (
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$d=New-Object Windows.Forms.FolderBrowserDialog; "
+                "$d.Description='Choose where to create the ImageMagic session folder'; "
+                "$owner=New-Object Windows.Forms.Form; $owner.TopMost=$true; "
+                "try { if($d.ShowDialog($owner) -eq 'OK'){"
+                "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); "
+                "[Console]::Write($d.SelectedPath)} } finally {$d.Dispose(); $owner.Dispose()}"
+            )
+            command = ["powershell.exe", "-NoProfile", "-STA", "-Command", script]
+            options["creationflags"] = subprocess.CREATE_NO_WINDOW
+        else:
+            command = ["zenity", "--file-selection", "--directory", "--title=Choose a parent folder"]
         process = await asyncio.create_subprocess_exec(
-            "powershell.exe", "-NoProfile", "-STA", "-Command", command,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            creationflags=subprocess.CREATE_NO_WINDOW)
+            *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **options)
         data, _ = await process.communicate()
+        if sys.platform != "win32":
+            if process.returncode == 1:
+                return web.json_response({"destination": None})
+            data = data.removesuffix(b"\n")
         if process.returncode:
-            raise web.HTTPConflict(text="The Windows folder chooser could not open.")
+            raise web.HTTPConflict(text="The folder chooser could not open.")
         try:
             destination = catalog.suggest(Path(data.decode("utf-8")), name) if data else None
         except OSError as error:

@@ -5,8 +5,14 @@ import time
 import uuid
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
-from ntpath import isreserved
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+
+try:
+    from ntpath import isreserved
+except ImportError:  # Python 3.11 and 3.12, including Ubuntu 24.04.
+    def isreserved(name):
+        return (PureWindowsPath(name).is_reserved() or name.endswith((" ", ".")) or
+                re.search(r'[<>:"/\\|?*\x00-\x1f]', name) is not None)
 
 
 SESSION_ID = re.compile(r"[0-9a-f]{32}")

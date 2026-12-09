@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
 
-@unittest.skipUnless(sys.platform == "win32", "The launcher uses the Windows portable runtime")
 class LauncherTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -21,9 +20,14 @@ class LauncherTests(unittest.TestCase):
             SimpleNamespace(status=psutil.CONN_LISTEN, laddr=SimpleNamespace(ip="127.0.0.1", port=p), pid=i)
             for i, p in enumerate((8188, 8190), start=1)
         ]
-        paths = {1: r"C:\another-install\python.exe", 2: str(self.launcher["PYTHON"])}
+        paths = {1: "another-install/python", 2: str(self.launcher["PYTHON"])}
+
+        def process(pid):
+            return SimpleNamespace(exe=lambda: paths[pid],
+                                   cmdline=lambda: [paths[pid], "-s", "ComfyUI/main.py"],
+                                   cwd=lambda: str(self.launcher["PORTABLE"]))
         with patch.object(psutil, "net_connections", return_value=connections), \
-             patch.object(psutil, "Process", side_effect=lambda pid: SimpleNamespace(exe=lambda: paths[pid])), \
+             patch.object(psutil, "Process", side_effect=process), \
              patch.dict(discover.__globals__, ready=lambda port: True):
             self.assertEqual(discover(), 8190)
             paths[2] = paths[1]
@@ -41,9 +45,12 @@ class LauncherTests(unittest.TestCase):
     def test_default_opens_desktop_and_server_only_reuses_the_backend(self):
         main = self.launcher["main"]
         with patch.object(sys, "argv", ["launch_studio.py"]), patch("pathlib.Path.is_file", return_value=True), \
-             patch("subprocess.Popen") as open_window:
+             patch("os.execl") as open_linux, patch("subprocess.Popen") as open_window:
             main()
-            self.assertEqual(open_window.call_args.args[0], [str(self.launcher["ROOT"] / "ImageMagic.exe")])
+            if self.launcher["LINUX"]:
+                open_linux.assert_called_once_with("/usr/bin/python3", "python3", str(self.launcher["ROOT"] / "linux/desktop.py"))
+            else:
+                self.assertEqual(open_window.call_args.args[0], [str(self.launcher["ROOT"] / "ImageMagic.exe")])
         start, stop = Mock(return_value=8190), Mock()
         with patch.object(sys, "argv", ["launch_studio.py", "--server-only"]), \
              patch.dict(main.__globals__, FileLock=MagicMock(), running_port=lambda: 8189, start_studio=start,
