@@ -15,7 +15,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.output = Path(temp.name) / "ImageMagic"
+        self.output = Path(temp.name).resolve() / "ImageMagic"
         routes = web.RouteTableDef()
         self.running = []
         self.pending = []
