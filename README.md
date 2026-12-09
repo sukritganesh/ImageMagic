@@ -2,6 +2,8 @@
 
 ImageMagic is a Windows and Linux desktop app for local image generation and editing. Type a prompt to generate a 1024 × 1024 image with FLUX.2 Klein 4B. The three-column gallery keeps the original and its edits together. ComfyUI runs inference on your machine.
 
+![ImageMagic on Linux with a pottery portrait, an Icelandic river, and two versions of an enamel kettle](docs/linux-gallery.webp)
+
 The home page lists your sessions. Enter a name and choose **Create session**, or open an existing session to return to its gallery. Use **All sessions** to go back. Use **Full screen** or **F11** to toggle fullscreen. **Esc** closes the current image or dialog first, then exits fullscreen.
 
 Choose **Choose folder…** before creating a session. Select a parent folder in the folder chooser. The form shows the new session folder it will create there (for example, `D:\Artwork\Coast`). If that name is taken, it suggests `Coast (2)`. Choose **Use default** to save in the usual gallery. Originals, edits, and that session’s trash use the selected location. If a drive is disconnected, reconnect it at the same path to reopen the session.
@@ -12,7 +14,9 @@ The first time you open the updated studio, it registers existing named sessions
 
 ## Install and run
 
-**Linux (Mint 22 / Ubuntu 24.04, NVIDIA):** Download **imagemagic-studio_1.2.0_amd64.deb** from [GitHub releases](https://github.com/sukritganesh/ImageMagic/releases). In the download folder run `sudo apt install ./imagemagic-studio_1.2.0_amd64.deb`. Open **ImageMagic** from your applications menu and choose **Download and start**. A per-user tarball, source launcher, optional models, backup paths, and uninstall instructions are in the [Linux setup guide](docs/LINUX-SETUP.md).
+**Linux Mint 22 and Ubuntu 24.04 with NVIDIA**
+
+Download **imagemagic-studio_1.2.0_amd64.deb** from [GitHub releases](https://github.com/sukritganesh/ImageMagic/releases). In the download folder run `sudo apt install ./imagemagic-studio_1.2.0_amd64.deb`. Open **ImageMagic** from your applications menu and choose **Download and start**. A per-user tarball, source launcher, optional models, backup paths, and uninstall instructions are in the [Linux setup guide](docs/LINUX-SETUP.md).
 
 **Windows installer:** Download **ImageMagic-Setup-1.2.0.exe** from the [GitHub releases](https://github.com/sukritganesh/ImageMagic/releases), run it, and open **ImageMagic** from Start. Choose **Download and start** on first launch to install the default models. To upgrade v1.0.0, close the studio and run the installer in the same folder. Allow 25 GB of free space. See the [Windows setup guide](docs/WINDOWS-SETUP.md) for first-run instructions, optional models, and uninstall behavior.
 

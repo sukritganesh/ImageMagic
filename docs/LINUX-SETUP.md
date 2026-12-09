@@ -1,6 +1,6 @@
 # Install ImageMagic on Linux
 
-The Linux desktop runs on x86-64 with an NVIDIA GPU. Use Linux Mint 22 or Ubuntu 24.04 with a working NVIDIA driver for CUDA 12.8, Python 3.11 or newer, GTK 3 and WebKitGTK 4.1. The default model is FLUX.2 Klein 4B FP8. The Windows and Linux apps use the same ComfyUI revision, model files, generation and editing workflows, and gallery format.
+The Linux desktop runs on x86-64 with an NVIDIA GPU. Use Linux Mint 22 or Ubuntu 24.04 with a working NVIDIA driver for CUDA 12.8, the distribution’s Python 3.12, GTK 3 and WebKitGTK 4.1. The default model is FLUX.2 Klein 4B FP8. The Windows and Linux apps use the same ComfyUI revision, model files, generation and editing workflows, and gallery format.
 
 ## Install
 
@@ -22,6 +22,10 @@ tar -xzf ImageMagic-Linux-1.2.0.tar.gz
 Open **ImageMagic** from the applications menu. Choose **Download and start**. Allow 35 GB of free space for the CUDA Python environment, download cache and weights, plus room for your gallery. The default files are public. Downloads are checked against the same model digests as Windows. If setup stops, choose **Retry**. A checksum error names the file to move aside before retrying.
 
 When **Sessions** appears, name a session and choose **Create session**. Leave **Klein 4B · FP8** selected, enter a prompt, and choose **Generate** (Ctrl+Enter). Click a thumbnail to zoom or its caption to edit. **F11** switches fullscreen. **Esc** closes a dialog first. Closing the studio lets queued images finish.
+
+On Linux Mint 22.3 with an RTX 5080 (16 GB), driver 590.48.01, and PyTorch 2.9.1+cu128, the installed app generated three 1024 × 1024 originals and an instruction edit. In this session, ComfyUI recorded 2.0–4.1 seconds per job after setup. Queue time and hardware affect the times shown in the gallery.
+
+![Original blue kettle and its red instruction edit in the Linux desktop](https://raw.githubusercontent.com/sukritganesh/ImageMagic/v1.2.0/docs/linux-comparison.webp)
 
 ## Source and optional models
 
