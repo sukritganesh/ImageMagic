@@ -94,10 +94,15 @@ class Studio(Gtk.Application):
             if not self.view:
                 self.fullscreen(False)
             else:
-                # WebKit handles Escape in the innermost open dialog.
-                script = "!!document.querySelector('dialog[open]')"
+                # Consume this key once. Otherwise WebKit can close the dialog
+                # before our asynchronous query runs and also exit fullscreen.
+                script = """(() => {
+                    const dialog = Array.from(document.querySelectorAll('dialog[open]')).pop();
+                    if (dialog) dialog.close();
+                    return !!dialog;
+                })()"""
                 self.view.evaluate_javascript(script, -1, None, None, None, self.escape_checked)
-            return False
+            return True
         return False
 
     def escape_checked(self, view, result):

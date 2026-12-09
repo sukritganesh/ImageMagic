@@ -11,8 +11,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2022]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,16 +30,24 @@ jobs:
           "$RUNNER_TEMP"/ImageMagic-Linux-*/install.py
           test -x "$HOME/.local/bin/imagemagic"
           dpkg-deb --info dist/*.deb
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ./dist/*.deb xvfb xauth
+          dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/smoke_linux_window.py "$HOME/.local/bin/imagemagic"
+          dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/smoke_linux_window.py /usr/bin/imagemagic
       - if: runner.os == 'Windows'
         shell: powershell
         run: |
           .\desktop\build.ps1
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (!$iscc) {
+            $iscc = (Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          }
+          if (!$iscc) { throw 'Inno Setup was not found on this runner' }
           & $iscc installer\ImageMagic.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $installer = Get-ChildItem dist\*.exe
           $installed = Join-Path $env:RUNNER_TEMP 'installed-studio'
-          $p = Start-Process $installer.FullName -ArgumentList @('/VERYSILENT','/NORESTART',"/DIR=`"$installed`"") -Wait -PassThru
+          $p = Start-Process $installer.FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$installed`"") -Wait -PassThru
           if ($p.ExitCode -ne 0 -or !(Test-Path "$installed\models.json") -or !(Test-Path "$installed\ImageMagic.exe")) { throw 'Installer smoke test failed' }
       - uses: actions/upload-artifact@v4
         with:
