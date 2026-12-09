@@ -19,7 +19,9 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         routes = web.RouteTableDef()
         self.running = []
         self.pending = []
-        queue = SimpleNamespace(get_current_queue_volatile=lambda: (self.running, self.pending))
+        self.history = {}
+        queue = SimpleNamespace(get_current_queue_volatile=lambda: (self.running, self.pending),
+                                get_history=self.history.copy, delete_history_item=self.history.pop)
         files = {"diffusion_models": ["flux-2-klein-4b-fp8.safetensors"], "text_encoders": ["qwen_3_4b.safetensors"],
                  "vae": ["flux2-vae.safetensors"]}
         modules = {
@@ -363,6 +365,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_empty_trash_can_retry_after_a_locked_file(self):
         for digit in "ab":
             name = self.save_png(self.output, digit)
+            self.record_history("previous", name, digit)
             await self.client.post("/studio/api/delete", json={"file": name, "scope": "version"})
         unlink = Path.unlink
 
@@ -377,6 +380,52 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(Path, "unlink", fail_on_second):
             self.assertEqual((await purge()).status, 409)
+        remaining = {p.name[0] for p in (self.output / ".trash").glob("*/*.png")}
+        self.assertEqual(set(self.history), remaining)
         self.assertEqual((await purge()).status, 200)
+        self.assertFalse(self.history)
         self.assertFalse((self.output / ".trash").exists())
         self.assertEqual((await (await self.client.get("/studio/api/trash")).json())["count"], 0)
+
+    def record_history(self, session_id, filename, job_id, source=None):
+        session = self.studio["catalog"].get(session_id)
+        run_id = filename.split("_")[0]
+        if not session.custom:
+            run_id = (session.folder.relative_to(self.output) / run_id).as_posix()
+        graph = self.studio["workflow"](job_id, "fp8", 1, run_id, source,
+                                       external_session=session_id if session.custom else None)
+        job = (0, job_id, graph, {"extra_pnginfo": {"imagemagic": {"prompt": job_id}}}, ["12"])
+        outputs = {} if session.custom else {"12": {"images": [{"filename": filename}]}}
+        self.history[job_id] = {"prompt": job, "outputs": outputs}
+        return job
+
+    async def test_purge_removes_only_producing_jobs_across_default_and_custom_sessions(self):
+        default = await self.create_session("Default")
+        custom = self.studio["catalog"].create("Custom", self.output.parent / "External")
+        for sid in (default, custom.id):
+            session = self.studio["catalog"].get(sid)
+            owner = {"session_id": sid} if session.custom else {}
+            original = self.save_png(session.folder, **owner)
+            edit = self.save_png(session.folder, "b", original=original, parent=original, **owner)
+            control = self.save_png(session.folder, "c", **owner)
+            self.record_history(sid, original, sid + "-original")
+            self.record_history(sid, edit, sid + "-edit", source=original)
+            self.record_history(sid, control, sid + "-keep")
+            deleted = await self.client.post("/studio/api/delete", json={
+                "session": sid, "scope": "card", "file": edit, "versions": [original, edit],
+            })
+            self.assertEqual(deleted.status, 200)
+        self.record_history(default, original.replace("00001", "00002"), "different-counter")
+        self.record_history("previous", original, "previous-same-filename")
+        self.assertEqual(len(self.history), 8)
+        for sid in (default, custom.id):
+            info = await (await self.client.get("/studio/api/trash?session=" + sid)).json()
+            payload = {"session": sid, "revision": info["revision"]}
+            self.running.append(self.history[sid + "-edit"]["prompt"])
+            before = set(self.history)
+            self.assertEqual((await self.client.post("/studio/api/trash/empty", json=payload)).status, 409)
+            self.assertEqual(set(self.history), before)
+            self.running.clear()
+            response = await self.client.post("/studio/api/trash/empty", json=payload)
+            self.assertEqual(await response.json(), {"deleted": 2})
+            self.assertEqual(set(self.history), before - {sid + "-original", sid + "-edit"})
