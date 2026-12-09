@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ImageMagic
+Comment=Generate and edit images locally
+Exec=imagemagic
+Icon=imagemagic
+Terminal=false
+Categories=Graphics;Photography;
+StartupNotify=true

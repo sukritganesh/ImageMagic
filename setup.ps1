@@ -53,30 +53,28 @@ try {
         throw "Incomplete portable installation at $runtime. Move it aside before retrying."
     }
     $models = Join-Path $runtime 'ComfyUI/models'
-    $shared = 'https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files'
-    $bfl = 'https://huggingface.co/black-forest-labs'
-    Get-VerifiedFile "$shared/text_encoders/qwen_3_4b.safetensors" "$models/text_encoders/qwen_3_4b.safetensors" '6c671498573ac2f7a5501502ccce8d2b08ea6ca2f661c458e708f36b36edfc5a'
-    Get-VerifiedFile "$shared/vae/flux2-vae.safetensors" "$models/vae/flux2-vae.safetensors" '868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3'
-    Get-VerifiedFile "$bfl/FLUX.2-klein-4b-fp8/resolve/5b4408e59397a4a37ccb46afe426d8ed86379441/flux-2-klein-4b-fp8.safetensors" "$models/diffusion_models/flux-2-klein-4b-fp8.safetensors" '97ed34fe0567e436200f2faee3939b88f2b5d99f8af2a4dc16532c4245c0ccb6'
-    if ($AllModels) {
-        Get-VerifiedFile "$bfl/FLUX.2-klein-4b-nvfp4/resolve/1db2b2f776c24b76f1122e5f69ab1949fc620068/flux-2-klein-4b-nvfp4.safetensors" "$models/diffusion_models/flux-2-klein-4b-nvfp4.safetensors" 'd8c5007b6a3bbbdfd38538bbcef5101a55dfde81894f58d2e3c8701cdef3542b'
-        Get-VerifiedFile "$bfl/FLUX.2-klein-base-4b-fp8/resolve/103db268c10d4d3921101b46057671f9ac460da6/flux-2-klein-base-4b-fp8.safetensors" "$models/diffusion_models/flux-2-klein-base-4b-fp8.safetensors" '44bab3a86fe98b85d21dd2a4729ebdc3ae51fb8a39f76e457e18c724219e6840'
-    }
-    if ($ZImageTurbo) {
-        $zImage = 'https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files'
-        Get-VerifiedFile "$zImage/diffusion_models/z_image_turbo_bf16.safetensors" "$models/diffusion_models/z_image_turbo_bf16.safetensors" '2407613050b809ffdff18a4ac99af83ea6b95443ecebdf80e064a79c825574a6'
-        Get-VerifiedFile "$zImage/vae/ae.safetensors" "$models/vae/ae.safetensors" 'afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38'
+    $files = Get-Content -Raw (Join-Path $PSScriptRoot 'models.json') | ConvertFrom-Json
+    $groups = @('default')
+    if ($AllModels) { $groups += 'all' }
+    if ($ZImageTurbo) { $groups += 'z-image-turbo' }
+    if ($Klein9B) { $groups += 'klein9b' }
+    foreach ($file in $files) {
+        if ($groups -contains $file.group -and !$file.gated) {
+            Get-VerifiedFile $file.url (Join-Path $models $file.path) $file.sha256
+        }
     }
     if ($Klein9B) {
-        $checkpoint = 'flux-2-klein-9b-fp8.safetensors'
+        $gated = $files | Where-Object gated
+        $checkpoint = Split-Path $gated.path -Leaf
         $destination = Join-Path "$models/diffusion_models" $checkpoint
         $candidate = $destination
         if (!(Test-Path -LiteralPath $destination)) {
             $staging = Join-Path $cache 'klein-9b'
             $candidate = Join-Path $staging $checkpoint
             if (!(Test-Path -LiteralPath $candidate)) {
-                $repo = 'black-forest-labs/FLUX.2-klein-9b-fp8'
-                $revision = '4d7225e69b516f7dc74779d1f6602abbe6ab4647'
+                $url = [Uri]$gated.url
+                $repo = $url.Segments[1] + $url.Segments[2].TrimEnd('/')
+                $revision = $url.Segments[4].TrimEnd('/')
                 Write-Host "Downloading $checkpoint from the approved Hugging Face account"
                 $download = @'
 import sys
@@ -97,12 +95,10 @@ hf_hub_download(repo, filename, revision=revision, local_dir=folder, token=token
                 }
             }
         }
-        if ((Get-Sha256 $candidate) -ne '865ba09f5b4c3cbd3468a4bd3acb9fcb2f8740c54317482f0bcd4ed1d3655cee') {
+        if ((Get-Sha256 $candidate) -ne $gated.sha256) {
             throw "Unexpected checksum for $candidate. Move the file aside and rerun setup."
         }
         if ($candidate -ne $destination) { Move-Item -LiteralPath $candidate -Destination $destination }
-        $encoder = 'qwen_3_8b_fp8mixed.safetensors'
-        Get-VerifiedFile "https://huggingface.co/Comfy-Org/flux2-klein-9B/resolve/1138ce884c8e977cdacacbe779784fec4426bb3f/split_files/text_encoders/$encoder" "$models/text_encoders/$encoder" 'abad16806e0cbabc54e0325d6565847443fe396d5f0be38bb3cd3fe75a1201d6'
     }
     Write-Host 'Setup complete. ImageMagic is ready to open.'
 } finally {

@@ -1,0 +1,38 @@
+# Install ImageMagic on Linux
+
+The Linux desktop runs on x86-64 with an NVIDIA GPU. Use Linux Mint 22 or Ubuntu 24.04 with a working NVIDIA driver for CUDA 12.8, Python 3.11 or newer, GTK 3 and WebKitGTK 4.1. The default model is FLUX.2 Klein 4B FP8. The Windows and Linux apps use the same ComfyUI revision, model files, generation and editing workflows, and gallery format.
+
+## Install
+
+Download the **.deb** or **ImageMagic-Linux-1.2.0.tar.gz** from the [release assets](https://github.com/sukritganesh/ImageMagic/releases/tag/v1.2.0). Compare its SHA-256 digest with the entry in **SHA256SUMS.txt**. For the Debian package, run these commands from the download folder.
+
+```bash
+sha256sum imagemagic-studio_1.2.0_amd64.deb
+sudo apt install ./imagemagic-studio_1.2.0_amd64.deb
+```
+
+For a per-user install, use the tarball. Install the system dependencies once if your desktop is missing any.
+
+```bash
+sudo apt install python3-venv python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 git curl zenity
+tar -xzf ImageMagic-Linux-1.2.0.tar.gz
+./ImageMagic-Linux-1.2.0/install.py
+```
+
+Open **ImageMagic** from the applications menu. Choose **Download and start**. Allow 35 GB of free space for the CUDA Python environment, download cache and weights, plus room for your gallery. The default files are public. Downloads are checked against the same model digests as Windows. If setup stops, choose **Retry**. A checksum error names the file to move aside before retrying.
+
+When **Sessions** appears, name a session and choose **Create session**. Leave **Klein 4B · FP8** selected, enter a prompt, and choose **Generate** (Ctrl+Enter). Click a thumbnail to zoom or its caption to edit. **F11** switches fullscreen. **Esc** closes a dialog first. Closing the studio lets queued images finish.
+
+## Source and optional models
+
+From the repository root, run `./linux/desktop.py` to open the same desktop from source. To install the runtime from a terminal, run `/usr/bin/python3 linux/setup_runtime.py`. Use the same setup script with `--all-models` to add Compact and Base, `--z-image-turbo` for Z-Image-Turbo, or `--klein9b` for Klein 9B. The installed scripts live in `/usr/lib/imagemagic/linux/` for the Debian package, or `~/.local/share/imagemagic/app/linux/` for a per-user install.
+
+Klein 9B requires [model access](https://huggingface.co/black-forest-labs/FLUX.2-klein-9b-fp8) and a Hugging Face login. After default setup, use the runtime's `venv/bin/hf auth login` under the data directory below. A manually downloaded checkpoint in `ComfyUI/models/diffusion_models/` is also supported. Reopen the session after installing a model.
+
+## Data, upgrade and uninstall
+
+The runtime, models, and gallery live under `${XDG_DATA_HOME:-$HOME/.local/share}/imagemagic/`. All Linux launchers for the same user and data directory share one service. It listens on loopback, starting at port 8188 and picking another port when needed. Startup diagnostics are in `studio.log`; desktop setup writes `setup.log`.
+
+To back up, let jobs finish and stop the service. Run `~/.local/share/imagemagic/venv/bin/python /usr/lib/imagemagic/launch_studio.py --stop` for the Debian package, substituting the per-user app path or your custom data location as needed. Copy the entire `ComfyUI/output/ImageMagic/` directory (including the SQLite catalog) and any custom session directories. Keep filenames, PNG metadata, folder locations, and session markers.
+
+To upgrade, close the window and reinstall the package or rerun the new tarball's installer. The per-user installer can be run twice. For the Debian build, `sudo apt remove imagemagic-studio` removes the application. For the per-user build, remove `~/.local/bin/imagemagic`, the `imagemagic/app/` directory, `applications/io.github.sukritganesh.ImageMagic.desktop`, and `icons/hicolor/scalable/apps/imagemagic.svg` under your data directory. Keep the runtime and gallery for a later installation.

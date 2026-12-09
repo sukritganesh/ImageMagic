@@ -8,7 +8,7 @@ You need internet for the first download. The installer includes the studio and 
 
 ## Install and make your first image
 
-1. Download **ImageMagic-Setup-1.1.0.exe** from the ImageMagic GitHub release assets. The release also includes **SHA256SUMS.txt**. This build is unsigned. To check your download, run `Get-FileHash .\ImageMagic-Setup-1.1.0.exe -Algorithm SHA256` in PowerShell from your downloads folder and compare it with the published checksum. Windows may show an unknown-publisher warning.
+1. Download **ImageMagic-Setup-1.2.0.exe** from the ImageMagic GitHub release assets. The release also includes **SHA256SUMS.txt**. This build is unsigned. To check your download, run `Get-FileHash .\ImageMagic-Setup-1.2.0.exe -Algorithm SHA256` in PowerShell from your downloads folder and compare it with the published checksum. Windows may show an unknown-publisher warning.
 2. Double-click the installer. Keep the default folder, `%LOCALAPPDATA%\Programs\ImageMagic`, or choose a separate writable folder with sufficient space. Setup installs for your Windows account. If you already run the source edition, give the installed edition its own folder.
 3. Select **Open ImageMagic** on the last screen or open **ImageMagic** from Start. In the desktop app, choose **Download and start**. Keep the window open while it downloads, checks the files, and extracts ComfyUI. If a transfer stops, close the error and choose **Download and start** again to resume.
 4. When the **Sessions** screen appears, name a session and choose **Create session**. Leave **Klein 4B · FP8** selected, type a prompt, and choose **Generate**. The first image takes longer while the model loads. Click its caption to edit it.
@@ -22,7 +22,7 @@ For Compact and Base, open PowerShell in the install folder and run `.\setup.ps1
 
 ## Reinstall, uninstall, and recover
 
-- To upgrade from v1.0.0 or repair v1.1.0, let queued images finish, close the ImageMagic desktop window, and run the installer in the same folder. Keep the existing ComfyUI runtime, model files, SQLite catalog and session directories in place. Setup stops the idle server for that installation. Open ImageMagic from Start again after setup.
+- To upgrade or repair an installation, let queued images finish, close the ImageMagic desktop window, and run the installer in the same folder. Keep the existing ComfyUI runtime, model files, SQLite catalog and session directories in place. Setup stops the idle server for that installation. Open ImageMagic from Start again after setup.
 - For a missing model or a checksum error, run `.\setup.ps1` in the install folder. Follow the error for the specific file, then retry. Startup diagnostics are in `studio.log` in that folder.
 - To back up sessions, stop the studio and copy `ComfyUI_windows_portable\ComfyUI\output\ImageMagic\` from the install folder, including the SQLite catalog if present. Also copy each custom session folder in full and restore it to the same path. Preserve the filenames and folder structure.
 - To uninstall, use **Settings → Apps → Installed apps → ImageMagic → Uninstall**. The uninstaller removes the studio launcher and shortcut. It keeps the downloaded runtime, models, cache, and gallery for a reinstall. To reclaim all that space, back up your gallery first, then remove the remaining dedicated install folder yourself.

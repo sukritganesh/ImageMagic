@@ -2,6 +2,7 @@
 import errno
 import filecmp
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -18,10 +19,16 @@ from filelock import FileLock
 ROOT = Path(__file__).resolve().parent
 PORTABLE = ROOT / "ComfyUI_windows_portable"
 PYTHON = PORTABLE / "python_embeded/python.exe"
+LINUX = sys.platform.startswith("linux")
+if LINUX:
+    from linux.setup_runtime import DATA as PORTABLE, PYTHON
+
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8188
-LOG = ROOT / "studio.log"
+LOG = (PORTABLE if LINUX else ROOT) / "studio.log"
 NODE_FILES = ("__init__.py", "storage.py", "session_nodes.py")
+if LINUX:
+    NODE_FILES += tuple("desktop_ui/" + name for name in ("sessions.html", "studio.html", "style.css", "favicon.svg"))
 SOURCE = ROOT / "custom_nodes/imagemagic_studio"
 INSTALLED = PORTABLE / "ComfyUI/custom_nodes/imagemagic_studio"
 
@@ -40,10 +47,16 @@ def running_studio():
             continue
         try:
             process = psutil.Process(conn.pid)
-            executable = Path(process.exe())
+            if LINUX:
+                # /proc/PID/exe resolves venv symlinks to the system interpreter.
+                args = process.cmdline()
+                if args[:3] != [str(PYTHON), "-s", "ComfyUI/main.py"] or Path(process.cwd()) != PORTABLE:
+                    continue
+            elif Path(process.exe()) != PYTHON:
+                continue
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
-        if executable == PYTHON and ready(conn.laddr.port):
+        if ready(conn.laddr.port):
             return conn.laddr.port, process
     return None
 
@@ -68,7 +81,8 @@ def stop_studio():
 
 def port_available(port):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        if not LINUX:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         try:
             probe.bind((HOST, port))
         except OSError as error:
@@ -86,6 +100,7 @@ def needs_update():
 def start_studio():
     INSTALLED.mkdir(exist_ok=True)
     for name in NODE_FILES:
+        (INSTALLED / name).parent.mkdir(exist_ok=True)
         shutil.copyfile(SOURCE / name, INSTALLED / name)
     print("Starting ImageMagic on your GPU...", flush=True)
     for port in range(DEFAULT_PORT, 65536):
@@ -94,10 +109,11 @@ def start_studio():
         with LOG.open("ab") as log:
             process = subprocess.Popen(
                 [str(PYTHON), "-s", "ComfyUI/main.py",
-                 "--windows-standalone-build", "--disable-auto-launch",
+                 *([] if LINUX else ["--windows-standalone-build"]), "--disable-auto-launch",
                  "--listen", HOST, "--port", str(port)],
                 cwd=PORTABLE, stdout=log, stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
+                stdin=subprocess.DEVNULL, **({"start_new_session": True} if LINUX else
+                                             {"creationflags": subprocess.CREATE_NO_WINDOW}),
             )
         for _ in range(180):
             if process.poll() is not None:
@@ -116,6 +132,8 @@ def start_studio():
 
 def main():
     if not {"--stop", "--server-only", "--no-browser"}.intersection(sys.argv):
+        if LINUX:
+            return os.execl("/usr/bin/python3", "python3", str(ROOT / "linux/desktop.py"))
         desktop = ROOT / "ImageMagic.exe"
         if not desktop.is_file():
             subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned",
@@ -123,7 +141,8 @@ def main():
         subprocess.Popen([str(desktop)], cwd=ROOT)
         return
     # Serialize discovery and startup across installs, including simultaneous double-clicks.
-    with FileLock(Path(tempfile.gettempdir()) / "ImageMagic-launcher.lock"):
+    lock = PORTABLE / "launcher.lock" if LINUX else Path(tempfile.gettempdir()) / "ImageMagic-launcher.lock"
+    with FileLock(lock):
         if "--stop" in sys.argv:
             stop_studio()
             return

@@ -11,7 +11,7 @@ using System.Windows;
 
 [assembly: AssemblyTitle("ImageMagic")]
 [assembly: AssemblyProduct("ImageMagic")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace ImageMagic
 {

@@ -1,10 +1,10 @@
 # ImageMagic
 
-ImageMagic is a native Windows desktop app for local image generation and editing. Type a prompt to generate a 1024 × 1024 image with FLUX.2 Klein 4B. The three-column gallery keeps the original and its edits together. ComfyUI runs inference on your machine.
+ImageMagic is a Windows and Linux desktop app for local image generation and editing. Type a prompt to generate a 1024 × 1024 image with FLUX.2 Klein 4B. The three-column gallery keeps the original and its edits together. ComfyUI runs inference on your machine.
 
 The home page lists your sessions. Enter a name and choose **Create session**, or open an existing session to return to its gallery. Use **All sessions** to go back. Use **Full screen** or **F11** to toggle fullscreen. **Esc** closes the current image or dialog first, then exits fullscreen.
 
-Choose **Choose folder…** before creating a session. Select a parent folder in the Windows dialog. The form shows the new session folder it will create there (for example, `D:\Artwork\Coast`). If that name is taken, it suggests `Coast (2)`. Choose **Use default** to save in the usual gallery. Originals, edits, and that session’s trash use the selected location. If a drive is disconnected, reconnect it at the same path to reopen the session.
+Choose **Choose folder…** before creating a session. Select a parent folder in the folder chooser. The form shows the new session folder it will create there (for example, `D:\Artwork\Coast`). If that name is taken, it suggests `Coast (2)`. Choose **Use default** to save in the usual gallery. Originals, edits, and that session’s trash use the selected location. If a drive is disconnected, reconnect it at the same path to reopen the session.
 
 Choose **Delete** beside a session to review its image count. Each original and each saved edit counts as one image. The confirmation also shows how many more images are in that session’s trash. Choose **Delete permanently** to remove the session and both sets of images.
 
@@ -12,9 +12,11 @@ The first time you open the updated studio, it registers existing named sessions
 
 ## Install and run
 
-**Windows installer:** Download **ImageMagic-Setup-1.1.0.exe** from the [GitHub releases](https://github.com/sukritganesh/ImageMagic/releases), run it, and open **ImageMagic** from Start. Choose **Download and start** on first launch to install the default models. To upgrade v1.0.0, close the studio and run the installer in the same folder. Allow 25 GB of free space. See the [Windows setup guide](docs/WINDOWS-SETUP.md) for first-run instructions, optional models, and uninstall behavior.
+**Linux (Mint 22 / Ubuntu 24.04, NVIDIA):** Download **imagemagic-studio_1.2.0_amd64.deb** from [GitHub releases](https://github.com/sukritganesh/ImageMagic/releases). In the download folder run `sudo apt install ./imagemagic-studio_1.2.0_amd64.deb`. Open **ImageMagic** from your applications menu and choose **Download and start**. A per-user tarball, source launcher, optional models, backup paths, and uninstall instructions are in the [Linux setup guide](docs/LINUX-SETUP.md).
 
-### Install from source
+**Windows installer:** Download **ImageMagic-Setup-1.2.0.exe** from the [GitHub releases](https://github.com/sukritganesh/ImageMagic/releases), run it, and open **ImageMagic** from Start. Choose **Download and start** on first launch to install the default models. To upgrade v1.0.0, close the studio and run the installer in the same folder. Allow 25 GB of free space. See the [Windows setup guide](docs/WINDOWS-SETUP.md) for first-run instructions, optional models, and uninstall behavior.
+
+### Install from source on Windows
 
 Use Windows 11 x64 with an NVIDIA GPU and a driver compatible with the ComfyUI NVIDIA portable build. The studio has been tested on an RTX 4090 Laptop GPU with 16 GB of VRAM and 64 GB of system RAM. Setup uses Windows PowerShell, `curl.exe`, and `tar.exe`. The portable build includes Python.
 
@@ -55,10 +57,12 @@ From the source or install folder, run `.\setup.ps1 -ZImageTurbo` and reopen the
 - The card and details show which model made the selected version. Klein images use their original model for edits.
 - Open the caption to delete the selected version or the entire card. Each version is a complete PNG, so later edits still work if you delete their source. Deleting the last version removes the card. Click outside a dialog or press Escape to return to the previous view.
 - Deleted PNGs stay in a batch folder inside `.trash` in that session’s output folder. To restore them, move them back to the folder containing `.trash` with their original filenames. To reclaim disk space, choose **Empty trash** next to the gallery count. Review the number of images and choose **Delete permanently** to empty that session’s trash.
-- To back up, stop the studio and copy `ComfyUI_windows_portable/ComfyUI/output/ImageMagic/` (including `imagemagic.sqlite3`) and each custom session folder. Restore custom folders at their original paths, including their `.imagemagic-session` files. The PNG metadata stores the prompt, model, seed, submission time, and version relationships. Preserve filenames and metadata.
+- To back up on Linux, see the [Linux data locations](docs/LINUX-SETUP.md#data-upgrade-and-uninstall). On Windows, stop the studio and copy `ComfyUI_windows_portable/ComfyUI/output/ImageMagic/` (including `imagemagic.sqlite3`) and each custom session folder. Restore custom folders at their original paths, including their `.imagemagic-session` files. The PNG metadata stores the prompt, model, seed, submission time, and version relationships. Preserve filenames and metadata.
 
 ## Project layout
 
+- [linux/](linux/) — GTK/WebKitGTK desktop and Linux runtime setup. It uses the same local service, SQLite sessions, models, and PNG edit history as Windows.
+- [models.json](models.json) — pinned model URLs and checksums used by both installers.
 - [desktop/](desktop/) — native Windows app, session list, gallery, fullscreen viewer, and build script.
 - [launch_studio.py](launch_studio.py) — starts or reuses the local inference service for each installation.
 - [storage.py](custom_nodes/imagemagic_studio/storage.py) — SQLite session catalog and save locations.
