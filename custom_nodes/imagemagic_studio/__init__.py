@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
@@ -440,11 +441,64 @@ def trash_snapshot(trash, owner=None):
     return images, revision
 
 
-def purge_images(images, trash):
+def history_for_images(session, images):
+    """Index only jobs that produced one of the confirmed session files."""
+    targets = defaultdict(set)
+    for image in images:
+        if IMAGE_NAME.fullmatch(image.name):
+            run_id = image.name.split("_", 1)[0]
+            prefix = run_id if session.custom else (session.folder.relative_to(OUTPUT.parent) / run_id).as_posix()
+            targets[prefix].add(image.name)
+    if not targets:
+        return {}
+
+    def saved_names(job):
+        # Studio workflows use node 12 to save exactly one image per job.
+        save = job[2].get("12", {})
+        inputs = save.get("inputs", {})
+        pnginfo = job[3].get("extra_pnginfo")
+        if not isinstance(pnginfo, dict) or not isinstance(pnginfo.get("imagemagic"), dict):
+            return ()
+        if session.custom:
+            if save.get("class_type") == "ImageMagicSaveSessionImage" and inputs.get("session_id") == session.id:
+                run_id = inputs.get("run_id")
+                if isinstance(run_id, str):
+                    return targets.get(run_id, ())
+        elif save.get("class_type") == "SaveImage":
+            prefix = inputs.get("filename_prefix")
+            if isinstance(prefix, str):
+                return targets.get(prefix.replace("\\", "/"), ())
+        return ()
+
+    queue = PromptServer.instance.prompt_queue
+    # A PNG can already exist while its worker is still publishing history.
+    running, pending = queue.get_current_queue_volatile()
+    if any(saved_names(job) for job in (*running, *pending)):
+        raise web.HTTPConflict(text="An image is still being saved. Try again when its job finishes.")
+    by_name = defaultdict(list)
+    for job_id, record in queue.get_history().items():
+        names = saved_names(record["prompt"])
+        if not names:
+            continue
+        if not session.custom:
+            # ComfyUI records the actual counter suffix for a default-folder save.
+            output = record["outputs"].get("12", {}).get("images", [])
+            names = names.intersection(entry["filename"] for entry in output)
+        for name in names:
+            by_name[name].append(job_id)
+    return by_name
+
+
+def purge_images(session, images, trash):
+    history = history_for_images(session, images)
+    if images:
+        cached_image_info.cache_clear()
     for image in images:
         if image.resolve() != image:
             raise web.HTTPConflict(text="The files have changed. Review them again.")
         image.unlink(missing_ok=True)
+        for job_id in history.pop(image.name, ()):
+            PromptServer.instance.prompt_queue.delete_history_item(job_id)
     for directory in [*trash_batches(trash), trash]:
         if directory.resolve() == directory and directory.is_dir() and not any(directory.iterdir()):
             directory.rmdir()
@@ -515,7 +569,7 @@ async def delete_session(request):
             info, files, trash = session_deletion_snapshot(session)
             if body["revision"] != info["revision"]:
                 raise web.HTTPConflict(text="The contents of this session have changed.")
-            purge_images(files, trash)
+            purge_images(session, files, trash)
             catalog.remove(session)
         except OSError as error:
             raise web.HTTPConflict(text="Could not finish deleting the session. Check the remaining files and try again.") from error
@@ -541,7 +595,7 @@ async def empty_trash(request):
     if body["revision"] != revision:
         raise web.HTTPConflict(text="The trash has changed. Choose Empty trash again to review it.")
     try:
-        purge_images(images, trash)
+        purge_images(session, images, trash)
     except OSError as error:
         raise web.HTTPConflict(text="Could not finish emptying the trash. Check the remaining files and try again.") from error
     return web.json_response({"deleted": len(images)})
