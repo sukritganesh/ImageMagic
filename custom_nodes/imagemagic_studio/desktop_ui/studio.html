@@ -6,16 +6,17 @@
 <link rel="icon" type="image/svg+xml" sizes="any" href="/studio/desktop/favicon.svg">
 <link rel="stylesheet" href="/studio/desktop/style.css">
 
-<main>
+<main class="gallery-page">
 <a class="back-link" href="/studio/desktop/sessions.html">← All sessions</a>
 <h1 id="sessionTitle"></h1>
 <form id="composer">
+  <label for="prompt">Prompt</label>
   <textarea id="prompt" aria-label="Image prompt" placeholder="Describe the image you want to make…" required maxlength="8000"></textarea>
-  <div class="controls"><label for="model">Model</label><select id="model"></select><button id="generate" disabled>Generate ↗</button></div>
+  <div class="controls"><select id="model" aria-label="Generation model"></select><button id="generate" disabled>Generate</button></div>
 </form>
 <div class="status" id="status" role="status"></div>
 <div class="section"><h2>Your images</h2><div class="gallery-actions"><span id="count"></span><button class="quiet" id="emptyTrash" aria-haspopup="dialog">Empty trash</button></div></div>
-<p id="empty" hidden>Your first image will appear here.</p><div id="grid"></div>
+<div class="gallery-scroll"><p id="empty" hidden>No images yet.</p><div id="grid"></div></div>
 </main>
 <dialog id="viewer" aria-labelledby="detailTitle">
   <div class="dialog-head"><h2 id="detailTitle">Image details</h2><button id="closeViewer" class="quiet" autofocus>Close ✕</button></div>
