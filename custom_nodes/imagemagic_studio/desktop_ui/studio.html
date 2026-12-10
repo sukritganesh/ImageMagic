@@ -13,12 +13,10 @@
   <div class="media-settings">
     <label>Generate<select id="kind"><option value="image">Image</option><option value="video">Video</option></select></label>
     <label>Model<select id="model" aria-label="Generation model"></select></label>
-    <label id="durationField" hidden>Playback length<select id="duration">
-      <option value="1">1 second</option><option value="2">2 seconds</option><option selected value="3">3 seconds</option>
-      <option value="4">4 seconds</option><option value="5">5 seconds</option></select></label>
-    <span id="videoSize" hidden>832 × 480 · 24 fps</span>
+    <label id="durationField" hidden>Playback length<select id="duration"></select></label>
+    <span id="videoSize" hidden></span>
   </div>
-  <p id="installVideo" hidden><a href="/studio/install-wan">Download Wan 2.2 · 5B (18.1 GB)</a> to generate videos on this computer.</p>
+  <p id="installVideo" hidden><a id="downloadModel"></a> <span id="accessHint" hidden>Requires Hugging Face access to Lightricks/LTX-2.5 and a local Hugging Face login.</span></p>
   <label for="prompt">Prompt</label>
   <textarea id="prompt" aria-label="Image prompt" placeholder="Describe the image you want to make…" required maxlength="8000"></textarea>
   <div class="controls"><button id="generate" disabled>Generate image</button></div>
@@ -370,7 +368,7 @@ $('composer').onsubmit=async e=>{
     const job=await json('/studio/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:sessionId,prompt,model:$('model').value,kind,duration:Number($('duration').value)})});
     pending.add(job.prompt_id); savePending(); $('status').textContent=kind==='video'?'Video queued…':'Image queued…'; $('prompt').select();
   }catch(e){$('status').textContent='Could not submit. '+e.message}
-  finally{$('generate').disabled=!$('model').value}
+  finally{showModelSettings()}
 };
 $('closeViewer').onclick=()=>$('viewer').close();
 $('viewer').addEventListener('close',()=>{opened=null; $('player').pause(); $('player').removeAttribute('src'); $('player').load()});
@@ -456,25 +454,44 @@ $('editForm').onsubmit=async event=>{
 };
 $('prompt').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)) $('composer').requestSubmit()};
 const modelLists={image:{},video:{}}, selectedModel={};
-function showModels(){
-  const kind=$('kind').value, video=kind==='video', model=$('model');
-  model.replaceChildren();
-  for(const [key,name] of Object.entries(modelLists[kind])) model.add(new Option(name,key));
-  if(selectedModel[kind] in modelLists[kind]) model.value=selectedModel[kind];
-  if(video && !model.length) model.add(new Option('Wan 2.2 · 5B (download required)',''));
-  model.disabled=!model.value;
-  $('installVideo').hidden=!video || !!model.value;
+function showModelSettings(){
+  const video=$('kind').value==='video', key=$('model').value, spec=video && modelLists.video[key];
+  const needsDownload=spec && !spec.installed;
+  $('installVideo').hidden=!needsDownload;
+  if(needsDownload){
+    const link=$('downloadModel');
+    link.href=key==='ltx25-distilled'?'/studio/install-ltx':'/studio/install-wan';
+    link.textContent='Download '+spec.label+' ('+spec.download_gb+' GB)';
+    $('accessHint').hidden=key!=='ltx25-distilled';
+  }
   $('durationField').hidden=$('videoSize').hidden=!video;
+  if(spec){
+    const duration=$('duration'), seconds=Math.min(Number(duration.value)||3,spec.max_duration);
+    duration.replaceChildren();
+    for(let n=1;n<=spec.max_duration;n++) duration.add(new Option(n+(n===1?' second':' seconds'),n));
+    duration.value=seconds;
+    $('videoSize').textContent='832 × 480 · '+spec.fps+' fps';
+  }
+  $('generate').disabled=!key || !!needsDownload;
+}
+function showModels(){
+  const kind=$('kind').value, video=kind==='video', model=$('model'), choices=modelLists[kind];
+  model.replaceChildren();
+  for(const [key,entry] of Object.entries(choices))
+    model.add(new Option(video?entry.label+(entry.installed?'':' (download required)'):entry,key));
+  if(selectedModel[kind] in choices) model.value=selectedModel[kind];
+  else if(video) model.value=Object.keys(choices).find(key=>choices[key].installed) || model.value;
+  model.disabled=!model.length;
   $('prompt').placeholder=video?'Describe the scene and how it moves…':'Describe the image you want to make…';
   $('prompt').setAttribute('aria-label',video?'Video prompt':'Image prompt');
   $('generate').textContent=video?'Generate video':'Generate image';
-  $('generate').disabled=!model.value;
+  showModelSettings();
 }
 $('kind').onchange=showModels;
-$('model').onchange=()=>{selectedModel[$('kind').value]=$('model').value};
+$('model').onchange=()=>{selectedModel[$('kind').value]=$('model').value; showModelSettings()};
 async function refreshVideoModel(error){
   try{
-    modelLists.video=await json('/studio/api/models?kind=video');
+    modelLists.video=await json('/studio/api/video-models');
     showModels(); $('status').textContent=error || '';
   }catch(e){$('status').textContent=e.message}
 }

@@ -25,7 +25,7 @@ def install():
             sys.exit(f"Another program owns {binary}. Move it aside before installing.")
     for name in ("linux", "custom_nodes"):
         shutil.copytree(source / name, app / name, dirs_exist_ok=True)
-    for name in ("models.json", "launch_studio.py"):
+    for name in ("models.json", "launch_studio.py", "fetch_gated.py"):
         shutil.copy2(source / name, app / name)
     binary.parent.mkdir(parents=True, exist_ok=True)
     if not binary.is_symlink():

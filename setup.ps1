@@ -1,4 +1,4 @@
-param([switch]$AllModels, [switch]$Klein9B, [switch]$ZImageTurbo, [switch]$WanVideo)
+param([switch]$AllModels, [switch]$Klein9B, [switch]$ZImageTurbo, [switch]$WanVideo, [switch]$LtxVideo)
 
 $ErrorActionPreference = 'Stop'
 $runtime = Join-Path $PSScriptRoot 'ComfyUI_windows_portable'
@@ -58,48 +58,16 @@ try {
     if ($AllModels) { $groups += 'all' }
     if ($ZImageTurbo) { $groups += 'z-image-turbo' }
     if ($WanVideo) { $groups += 'wan-video' }
+    if ($LtxVideo) { $groups += 'ltx-video' }
     if ($Klein9B) { $groups += 'klein9b' }
     foreach ($file in $files) {
         if ($groups -contains $file.group -and !$file.gated) {
             Get-VerifiedFile $file.url (Join-Path $models $file.path) $file.sha256
         }
     }
-    if ($Klein9B) {
-        $gated = $files | Where-Object gated
-        $checkpoint = Split-Path $gated.path -Leaf
-        $destination = Join-Path "$models/diffusion_models" $checkpoint
-        $candidate = $destination
-        if (!(Test-Path -LiteralPath $destination)) {
-            $staging = Join-Path $cache 'klein-9b'
-            $candidate = Join-Path $staging $checkpoint
-            if (!(Test-Path -LiteralPath $candidate)) {
-                $url = [Uri]$gated.url
-                $repo = $url.Segments[1] + $url.Segments[2].TrimEnd('/')
-                $revision = $url.Segments[4].TrimEnd('/')
-                Write-Host "Downloading $checkpoint from the approved Hugging Face account"
-                $download = @'
-import sys
-from getpass import getpass
-from huggingface_hub import get_token, hf_hub_download
-
-repo, filename, revision, folder = sys.argv[1:]
-token = get_token()
-if not token and sys.stdin.isatty():
-    token = getpass('Hugging Face read token for this download (hidden): ').strip()
-if not token:
-    sys.exit('A Hugging Face read token or a manually downloaded checkpoint is required.')
-hf_hub_download(repo, filename, revision=revision, local_dir=folder, token=token)
-'@
-                & "$runtime/python_embeded/python.exe" -s -c $download $repo $checkpoint $revision $staging
-                if ($LASTEXITCODE -ne 0) {
-                    throw "Could not download Klein 9B. Check your Hugging Face model access and local login, or place the checkpoint at $destination and rerun setup."
-                }
-            }
-        }
-        if ((Get-Sha256 $candidate) -ne $gated.sha256) {
-            throw "Unexpected checksum for $candidate. Move the file aside and rerun setup."
-        }
-        if ($candidate -ne $destination) { Move-Item -LiteralPath $candidate -Destination $destination }
+    if ($Klein9B -or $LtxVideo) {
+        & "$runtime/python_embeded/python.exe" -s (Join-Path $PSScriptRoot 'fetch_gated.py') $models $cache @groups
+        if ($LASTEXITCODE -ne 0) { throw 'Model installation failed. Check the download message above.' }
     }
     Write-Host 'Setup complete. ImageMagic is ready to open.'
 } finally {

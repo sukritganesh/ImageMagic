@@ -8,7 +8,7 @@ You need internet for the first download. The installer includes the studio and 
 
 ## Install and make your first image
 
-1. Download **ImageMagic-Setup-1.3.0.exe** from the ImageMagic GitHub release assets. The release also includes **SHA256SUMS.txt**. This build is unsigned. To check your download, run `Get-FileHash .\ImageMagic-Setup-1.3.0.exe -Algorithm SHA256` in PowerShell from your downloads folder and compare it with the published checksum. Windows may show an unknown-publisher warning.
+1. Download **ImageMagic-Setup-1.4.0.exe** from the ImageMagic GitHub release assets. The release also includes **SHA256SUMS.txt**. This build is unsigned. To check your download, run `Get-FileHash .\ImageMagic-Setup-1.4.0.exe -Algorithm SHA256` in PowerShell from your downloads folder and compare it with the published checksum. Windows may show an unknown-publisher warning.
 2. Double-click the installer. Keep the default folder, `%LOCALAPPDATA%\Programs\ImageMagic`, or choose a separate writable folder with sufficient space. Setup installs for your Windows account. If you already run the source edition, give the installed edition its own folder.
 3. Select **Open ImageMagic** on the last screen or open **ImageMagic** from Start. In the desktop app, choose **Download and start**. Keep the window open while it downloads, checks the files, and extracts ComfyUI. If a transfer stops, close the error and choose **Download and start** again to resume.
 4. When the **Sessions** screen appears, name a session and choose **Create session**. Leave **Klein 4B · FP8** selected, type a prompt, and choose **Generate image**. The first image takes longer while the model loads. Click its caption to edit it.
@@ -16,7 +16,9 @@ You need internet for the first download. The installer includes the studio and 
 
 ## Optional models
 
-For local video, choose **Video** in a session and download Wan 2.2 · 5B (18.1 GB), or run `.\setup.ps1 -WanVideo` from the installation folder. Choose 1–5 seconds and select **Generate video**. Click the saved clip to play it.
+For local video, open a session and choose **Video**. Wan 2.2 · 5B generates silent 1–5 second clips at 24 fps (18.1 GB download). LTX-2.5 Distilled generates 1–10 second clips with audio at 16 fps (39.7 GB download). Both save 832 × 480 MP4s. Choose the model, download it if prompted, pick the playback length, and select **Generate video**.
+
+For LTX, request access to [Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) and sign in locally with `hf auth login`. From the installation folder, run `.\setup.ps1 -LtxVideo` or `.\setup.ps1 -WanVideo`. An interactive download also accepts a read token at its hidden prompt.
 
 To add **Z-Image-Turbo**, run `.\setup.ps1 -ZImageTurbo` from the install folder and reopen the session. The eight-step BF16 model adds about 12.6 GB and shares the default text encoder. Select it in the model dropdown to generate an original. The edit dialog uses Klein 4B FP8 for instruction edits.
 

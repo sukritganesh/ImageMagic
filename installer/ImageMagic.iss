@@ -26,6 +26,7 @@ CloseApplications=no
 
 [Files]
 Source: "..\models.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\fetch_gated.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\setup.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\launch_studio.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\ImageMagic.exe"; DestDir: "{app}"; Flags: ignoreversion

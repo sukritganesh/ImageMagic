@@ -33,7 +33,7 @@ namespace ImageMagic
         {
             long turn = ++navigation;
             var models = await api.Request<Dictionary<string, string>>("/studio/api/models");
-            var videoModels = await api.Request<Dictionary<string, string>>("/studio/api/models?kind=video");
+            var videoModels = await api.Request<Dictionary<string, VideoModel>>("/studio/api/video-models");
             if (turn != navigation) return;
             session = item; Title = item.name + " · ImageMagic"; cards.Clear(); signature = null;
             var layout = new DockPanel(); var top = new StackPanel();
@@ -43,7 +43,7 @@ namespace ImageMagic
             var prompt = Input("Image prompt", true, 8000); prompt.MaxHeight = 165;
             var controls = new WrapPanel();
             var kind = new ComboBox { ItemsSource = new[] { "Image", "Video" }, SelectedIndex = 0 };
-            var duration = new ComboBox { ItemsSource = new[] { "1 second", "2 seconds", "3 seconds", "4 seconds", "5 seconds" }, SelectedIndex = 2 };
+            var duration = new ComboBox();
             var model = new ComboBox
             {
                 ItemsSource = models,
@@ -56,23 +56,24 @@ namespace ImageMagic
             controls.Children.Add(Choice("Generate", kind));
             controls.Children.Add(Choice("Model", model));
             var length = Choice("Playback length", duration); controls.Children.Add(length);
-            var size = Label("832 × 480 · 24 fps", 13, Dim); controls.Children.Add(size);
+            var size = Label("", 13, Dim); controls.Children.Add(size);
             form.Children.Add(controls);
             Action selectKind = null;
-            var download = ButtonFor("Download Wan 2.2 · 5B (18.1 GB)", async () =>
+            var download = ButtonFor("Download video model", async () =>
             {
                 if (installing) return;
                 installing = true;
                 try
                 {
                     status.Text = "Installing video model files…";
-                    await App.Install(true);
-                    videoModels = await api.Request<Dictionary<string, string>>("/studio/api/models?kind=video");
+                    await App.Install((string)model.SelectedValue == "ltx25-distilled" ? "-LtxVideo" : "-WanVideo");
+                    videoModels = await api.Request<Dictionary<string, VideoModel>>("/studio/api/video-models");
                 }
                 finally { installing = false; }
                 if (session == item) { selectKind(); status.Text = ""; }
             });
-            form.Children.Add(download); form.Children.Add(Label("Prompt")); form.Children.Add(prompt);
+            var accessHint = Label("Requires Hugging Face access to Lightricks/LTX-2.5. Sign in locally or enter a read token in the download window.", 13, Dim);
+            form.Children.Add(download); form.Children.Add(accessHint); form.Children.Add(Label("Prompt")); form.Children.Add(prompt);
             var generate = ButtonFor("Generate image", async () =>
             {
                 if (string.IsNullOrWhiteSpace(prompt.Text)) { prompt.Focus(); return; }
@@ -81,21 +82,40 @@ namespace ImageMagic
                 prompt.SelectAll();
             }, true);
             string imageModel = models.ContainsKey("fp8") ? "fp8" : models.Keys.FirstOrDefault();
+            string videoModel = null;
+            Action updateModel = () =>
+            {
+                bool video = kind.SelectedIndex == 1;
+                string key = model.SelectedValue as string;
+                VideoModel spec = null;
+                if (video && key != null) videoModels.TryGetValue(key, out spec);
+                bool available = video ? spec != null && spec.installed : key != null;
+                generate.IsEnabled = available;
+                download.Visibility = spec != null && !available ? Visibility.Visible : Visibility.Collapsed;
+                accessHint.Visibility = key == "ltx25-distilled" && !available ? Visibility.Visible : Visibility.Collapsed;
+                if (spec == null) return;
+                videoModel = key;
+                download.Content = "Download " + spec.label + " (" + spec.download_gb + " GB)";
+                int seconds = duration.SelectedIndex < 0 ? 3 : duration.SelectedIndex + 1;
+                duration.ItemsSource = Enumerable.Range(1, spec.max_duration).Select(n => n + (n == 1 ? " second" : " seconds")).ToArray();
+                duration.SelectedIndex = Math.Min(seconds, spec.max_duration) - 1;
+                size.Text = "832 × 480 · " + spec.fps + " fps";
+            };
             selectKind = () =>
             {
                 bool video = kind.SelectedIndex == 1;
-                var choices = video ? videoModels : models;
-                var visibility = video ? Visibility.Visible : Visibility.Collapsed;
-                length.Visibility = size.Visibility = visibility;
-                model.ItemsSource = video && choices.Count == 0
-                    ? new Dictionary<string, string> { { "wan22-5b", "Wan 2.2 · 5B (download required)" } } : choices;
-                model.SelectedIndex = 0;
-                if (!video && imageModel != null) model.SelectedValue = imageModel;
-                model.IsEnabled = generate.IsEnabled = choices.Count > 0;
-                download.Visibility = video && choices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                string preferred = video ? videoModel ?? videoModels.Keys.FirstOrDefault(k => videoModels[k].installed) : imageModel;
+                var choices = video ? videoModels.ToDictionary(kv => kv.Key,
+                    kv => kv.Value.label + (kv.Value.installed ? "" : " (download required)")) : models;
+                length.Visibility = size.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
+                model.ItemsSource = choices;
+                model.SelectedValue = preferred ?? choices.Keys.FirstOrDefault();
+                model.IsEnabled = choices.Count > 0;
                 generate.Content = video ? "Generate video" : "Generate image";
                 AutomationProperties.SetName(prompt, video ? "Video prompt" : "Image prompt");
+                updateModel();
             };
+            model.SelectionChanged += (s, e) => updateModel();
             kind.SelectionChanged += (s, e) =>
             {
                 if (kind.SelectedIndex == 1 && model.SelectedValue != null) imageModel = (string)model.SelectedValue;

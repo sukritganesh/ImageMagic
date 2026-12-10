@@ -46,18 +46,8 @@ def fetch_model(entry):
     part = dest.with_suffix(dest.suffix + ".part")
     print(f"Downloading {dest.name}", flush=True)
     if not part.is_file() or digest(part) != entry["sha256"]:
-        if entry.get("gated"):
-            # The hub client handles authentication and resumable downloads.
-            repo, _, tail = entry["url"].removeprefix("https://huggingface.co/").partition("/resolve/")
-            revision, _, filename = tail.partition("/")
-            run(PYTHON, "-c",
-                "from huggingface_hub import hf_hub_download; import shutil,sys; "
-                "repo, rev, name, dest = sys.argv[1:]; "
-                "shutil.copyfile(hf_hub_download(repo, name, revision=rev, token=True), dest)",
-                repo, revision, filename, part)
-        else:
-            run("curl", "--fail", "--location", "--retry", "3", "--silent", "--show-error",
-                "--continue-at", "-", "--output", part, entry["url"])
+        run("curl", "--fail", "--location", "--retry", "3", "--silent", "--show-error",
+            "--continue-at", "-", "--output", part, entry["url"])
     if digest(part) != entry["sha256"]:
         sys.exit(f"Checksum mismatch for {part}. Move it aside before retrying.")
     part.replace(dest)
@@ -78,8 +68,10 @@ def setup(groups):
         run(PYTHON, "-c", "import torch; assert torch.cuda.is_available(), 'NVIDIA CUDA unavailable'")
         STAMP.write_text(VERSION)
     for entry in MODELS:
-        if entry["group"] in groups:
+        if entry["group"] in groups and not entry.get("gated"):
             fetch_model(entry)
+    if any(f.get("gated") and f["group"] in groups for f in MODELS):
+        run(PYTHON, APP / "fetch_gated.py", COMFY / "models", DATA / ".downloads", *sorted(groups))
     print("ImageMagic setup complete.", flush=True)
 
 
@@ -89,6 +81,7 @@ if __name__ == "__main__":
     parser.add_argument("--klein9b", action="store_true", help="also install the gated Klein 9B model")
     parser.add_argument("--z-image-turbo", action="store_true")
     parser.add_argument("--wan-video", action="store_true", help="install Wan 2.2 5B for video generation")
+    parser.add_argument("--ltx-video", action="store_true", help="install LTX-2.5 Distilled for video generation")
     options = parser.parse_args()
     groups = {"default"}
     if options.all_models:
@@ -99,6 +92,8 @@ if __name__ == "__main__":
         groups.add("z-image-turbo")
     if options.wan_video:
         groups.add("wan-video")
+    if options.ltx_video:
+        groups.add("ltx-video")
     DATA.mkdir(parents=True, exist_ok=True)
     with (DATA / "setup.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)

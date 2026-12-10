@@ -76,7 +76,7 @@ jobs:
           cd dist
           sha256sum *.exe *.deb *.tar.gz > SHA256SUMS.txt
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "ImageMagic $GITHUB_REF_NAME" --notes "Generate local images and 1–5 second videos on Windows and Linux. Choose Video in a session to install Wan 2.2 5B and generate 832 × 480 MP4 clips. Choose the Windows installer, Linux Debian package, or Linux per-user tarball. Setup guides and SHA-256 checksums are attached."
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "ImageMagic $GITHUB_REF_NAME" --notes "Choose LTX-2.5 Distilled alongside Wan in the Video picker. Generate 832 × 480 clips with audio at 16 fps for 1–10 seconds on your own GPU. Choose the Windows installer, Linux Debian package, or Linux per-user tarball. Setup guides and SHA-256 checksums are attached."
           fi
           test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
           gh release upload "$GITHUB_REF_NAME" ./* --clobber
