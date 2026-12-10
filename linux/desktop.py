@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """ImageMagic's single-instance Linux desktop window."""
+import json
 import subprocess
 import sys
 import threading
@@ -122,17 +123,7 @@ class Studio(Gtk.Application):
     def prepare(self, install):
         try:
             if install:
-                DATA.mkdir(parents=True, exist_ok=True)
-                with (DATA / "setup.log").open("a") as log, subprocess.Popen(
-                    [sys.executable, "-u", APP / "linux/setup_runtime.py"],
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                ) as proc:
-                    for line in proc.stdout:
-                        log.write(line)
-                        log.flush()
-                        GLib.idle_add(self.message.set_text, line.strip()[:300])
-                    if proc.wait():
-                        raise RuntimeError(f"Setup stopped. See {DATA / 'setup.log'}.")
+                self.install_models()
             result = subprocess.run([PYTHON, APP / "launch_studio.py", "--server-only"],
                                     capture_output=True, text=True, check=True)
             port = int(result.stdout.splitlines()[-1])
@@ -140,6 +131,32 @@ class Studio(Gtk.Application):
         except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
             message = getattr(exc, "stderr", None) or str(exc)
             GLib.idle_add(self.show_error, message)
+
+    def install_models(self, *options):
+        DATA.mkdir(parents=True, exist_ok=True)
+        with (DATA / "setup.log").open("a") as log, subprocess.Popen(
+            [sys.executable, "-u", APP / "linux/setup_runtime.py", *options],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        ) as proc:
+            for line in proc.stdout:
+                log.write(line)
+                log.flush()
+                GLib.idle_add(self.message.set_text, line.strip()[:300])
+            if proc.wait():
+                raise RuntimeError(f"Setup stopped. See {DATA / 'setup.log'}.")
+
+    def install_video(self):
+        error = ""
+        try:
+            self.install_models("--wan-video")
+        except (OSError, RuntimeError) as exc:
+            error = str(exc)
+        GLib.idle_add(self.video_setup_finished, error)
+
+    def video_setup_finished(self, error):
+        self.busy = False
+        self.stack.set_visible_child(self.view)
+        self.view.evaluate_javascript(f"refreshVideoModel({json.dumps(error)})", -1, None, None, None, None)
 
     def show_error(self, message):
         self.busy = False
@@ -163,7 +180,17 @@ class Studio(Gtk.Application):
             decision.ignore()
             return True
         if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
-            uri = urlsplit(decision.get_navigation_action().get_request().get_uri())
+            action = decision.get_navigation_action()
+            uri = urlsplit(action.get_request().get_uri())
+            if (uri.scheme == "http" and uri.netloc == self.origin and uri.path == "/studio/install-wan"
+                    and action.is_user_gesture() and not self.busy):
+                decision.ignore()
+                self.busy = True
+                self.heading.set_text("Installing Wan 2.2 · 5B")
+                self.message.set_text("Downloading and verifying video model files…")
+                self.stack.set_visible_child_name("startup")
+                threading.Thread(target=self.install_video, daemon=True).start()
+                return True
             if uri.scheme != "http" or uri.netloc != self.origin or uri.path not in (HOME_PAGE, GALLERY_PAGE):
                 decision.ignore()
                 return True

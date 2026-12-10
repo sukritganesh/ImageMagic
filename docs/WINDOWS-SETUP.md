@@ -8,13 +8,15 @@ You need internet for the first download. The installer includes the studio and 
 
 ## Install and make your first image
 
-1. Download **ImageMagic-Setup-1.2.0.exe** from the ImageMagic GitHub release assets. The release also includes **SHA256SUMS.txt**. This build is unsigned. To check your download, run `Get-FileHash .\ImageMagic-Setup-1.2.0.exe -Algorithm SHA256` in PowerShell from your downloads folder and compare it with the published checksum. Windows may show an unknown-publisher warning.
+1. Download **ImageMagic-Setup-1.3.0.exe** from the ImageMagic GitHub release assets. The release also includes **SHA256SUMS.txt**. This build is unsigned. To check your download, run `Get-FileHash .\ImageMagic-Setup-1.3.0.exe -Algorithm SHA256` in PowerShell from your downloads folder and compare it with the published checksum. Windows may show an unknown-publisher warning.
 2. Double-click the installer. Keep the default folder, `%LOCALAPPDATA%\Programs\ImageMagic`, or choose a separate writable folder with sufficient space. Setup installs for your Windows account. If you already run the source edition, give the installed edition its own folder.
 3. Select **Open ImageMagic** on the last screen or open **ImageMagic** from Start. In the desktop app, choose **Download and start**. Keep the window open while it downloads, checks the files, and extracts ComfyUI. If a transfer stops, close the error and choose **Download and start** again to resume.
-4. When the **Sessions** screen appears, name a session and choose **Create session**. Leave **Klein 4B · FP8** selected, type a prompt, and choose **Generate**. The first image takes longer while the model loads. Click its caption to edit it.
+4. When the **Sessions** screen appears, name a session and choose **Create session**. Leave **Klein 4B · FP8** selected, type a prompt, and choose **Generate image**. The first image takes longer while the model loads. Click its caption to edit it.
 5. Next time, open **ImageMagic** from Start to reopen this installation. It normally uses port 8188. If another studio or app is using that port, the launcher opens the next available one. **F11** toggles fullscreen. **Esc** closes an image or dialog before leaving fullscreen.
 
 ## Optional models
+
+For local video, choose **Video** in a session and download Wan 2.2 · 5B (18.1 GB), or run `.\setup.ps1 -WanVideo` from the installation folder. Choose 1–5 seconds and select **Generate video**. Click the saved clip to play it.
 
 To add **Z-Image-Turbo**, run `.\setup.ps1 -ZImageTurbo` from the install folder and reopen the session. The eight-step BF16 model adds about 12.6 GB and shares the default text encoder. Select it in the model dropdown to generate an original. The edit dialog uses Klein 4B FP8 for instruction edits.
 
@@ -22,7 +24,7 @@ For Compact and Base, open PowerShell in the install folder and run `.\setup.ps1
 
 ## Reinstall, uninstall, and recover
 
-- To upgrade or repair an installation, let queued images finish, close the ImageMagic desktop window, and run the installer in the same folder. Keep the existing ComfyUI runtime, model files, SQLite catalog and session directories in place. Setup stops the idle server for that installation. Open ImageMagic from Start again after setup.
+- To upgrade or repair an installation, let queued jobs finish, close the ImageMagic desktop window, and run the installer in the same folder. Keep the existing ComfyUI runtime, model files, SQLite catalog and session directories in place. Setup stops the idle server for that installation. Open ImageMagic from Start again after setup.
 - For a missing model or a checksum error, run `.\setup.ps1` in the install folder. Follow the error for the specific file, then retry. Startup diagnostics are in `studio.log` in that folder.
 - To back up sessions, stop the studio and copy `ComfyUI_windows_portable\ComfyUI\output\ImageMagic\` from the install folder, including the SQLite catalog if present. Also copy each custom session folder in full and restore it to the same path. Preserve the filenames and folder structure.
 - To uninstall, use **Settings → Apps → Installed apps → ImageMagic → Uninstall**. The uninstaller removes the studio launcher and shortcut. It keeps the downloaded runtime, models, cache, and gallery for a reinstall. To reclaim all that space, back up your gallery first, then remove the remaining dedicated install folder yourself.

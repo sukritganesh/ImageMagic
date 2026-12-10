@@ -1,6 +1,7 @@
-"""Local image generation and editing studio for ComfyUI."""
+"""Local image and video studio for ComfyUI."""
 import asyncio
 import hashlib
+import io
 import json
 import re
 import secrets
@@ -10,6 +11,7 @@ import time
 import uuid
 from collections import defaultdict
 from functools import lru_cache
+from itertools import chain
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
@@ -18,7 +20,7 @@ from PIL import Image
 import folder_paths
 from server import PromptServer
 from .session_nodes import NODE_CLASS_MAPPINGS
-from .storage import Catalog, FolderUnavailable, IMAGE_NAME
+from .storage import Catalog, FolderUnavailable, IMAGE_NAME, VIDEO_NAME
 
 ROOT = Path(__file__).parent
 OUTPUT = (Path(folder_paths.get_output_directory()) / "ImageMagic").resolve()
@@ -42,20 +44,45 @@ MODELS = {
     "z-image-turbo": Model("Z-Image-Turbo · BF16", "z_image_turbo_bf16.safetensors",
                           vae="ae.safetensors", clip_type="lumina2", edit_with="fp8"),
 }
+VIDEO_MODELS = {"wan22-5b": Model("Wan 2.2 · 5B", "wan2.2_ti2v_5B_fp16.safetensors",
+                                  "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "wan2.2_vae.safetensors", "wan")}
+DEFAULT_DURATION = 3
+MAX_DURATION = 5
 
 
-def installed_models():
+def installed_models(specs=MODELS):
     checkpoints = folder_paths.get_filename_list("diffusion_models")
     encoders = folder_paths.get_filename_list("text_encoders")
     vaes = folder_paths.get_filename_list("vae")
-    return {key: model.label for key, model in MODELS.items()
+    return {key: model.label for key, model in specs.items()
             if model.checkpoint in checkpoints and model.encoder in encoders and model.vae in vaes}
 
 
-def workflow(prompt, model, seed, run_id, source=None, *, external_session=None):
-    def node(kind, **inputs):
-        return {"class_type": kind, "inputs": inputs}
+def node(kind, **inputs):
+    return {"class_type": kind, "inputs": inputs}
 
+
+def video_workflow(prompt, spec, seed, run_id, session_id, duration):
+    frames = duration * 24
+    return {
+        "1": node("UNETLoader", unet_name=spec.checkpoint, weight_dtype="default"),
+        "2": node("CLIPLoader", clip_name=spec.encoder, type=spec.clip_type, device="default"),
+        "3": node("VAELoader", vae_name=spec.vae),
+        "4": node("CLIPTextEncode", clip=["2", 0], text=prompt),
+        # Wan decodes 4n+1 frames. Trim the extra frame for exact playback length.
+        "5": node("Wan22ImageToVideoLatent", vae=["3", 0], width=832, height=480, length=frames + 1, batch_size=1),
+        "6": node("ModelSamplingSD3", model=["1", 0], shift=8),
+        "7": node("CLIPTextEncode", clip=["2", 0], text="static frame, blurry detail, subtitles, low quality"),
+        "8": node("KSampler", model=["6", 0], positive=["4", 0], negative=["7", 0], latent_image=["5", 0],
+                  seed=seed, steps=20, cfg=5, sampler_name="uni_pc", scheduler="simple", denoise=1),
+        "9": node("VAEDecode", samples=["8", 0], vae=["3", 0]),
+        "10": node("ImageFromBatch", image=["9", 0], batch_index=0, length=frames),
+        "11": node("CreateVideo", images=["10", 0], fps=24),
+        "12": node("ImageMagicSaveSessionVideo", video=["11", 0], session_id=session_id, run_id=run_id),
+    }
+
+
+def workflow(prompt, model, seed, run_id, source=None, *, external_session=None):
     spec = MODELS[model]
     graph = {
         "1": node("UNETLoader", unet_name=spec.checkpoint, weight_dtype="default"),
@@ -232,7 +259,8 @@ async def open_session(request):
 
 @routes.get("/studio/api/models")
 async def models(request):
-    return web.json_response(installed_models())
+    specs = VIDEO_MODELS if request.query.get("kind") == "video" else MODELS
+    return web.json_response(installed_models(specs))
 
 
 @routes.post("/studio/api/generate")
@@ -240,7 +268,9 @@ async def generate(request):
     body = await request.json()
     async with queue_lock:
         session = find_session(body.get("session", "previous"))
-        return await submit(request, body.get("prompt"), body.get("model", "fp8"), session=session, seed=body.get("seed"))
+        return await submit(request, body.get("prompt"), body.get("model", "fp8"), session=session,
+                            seed=body.get("seed"), kind=body.get("kind", "image"),
+                            duration=body.get("duration", DEFAULT_DURATION))
 
 
 @routes.post("/studio/api/edit")
@@ -272,17 +302,20 @@ async def queue_edit(request, body):
     return await submit(request, body.get("prompt"), model, parent, session=session)
 
 
-async def submit(request, prompt, model, parent=None, *, session, seed=None):
+async def submit(request, prompt, model, parent=None, *, session, seed=None, kind="image", duration=DEFAULT_DURATION):
     folder = session_folder(session)
     prompt = prompt.strip() if isinstance(prompt, str) else ""
-    if not prompt or len(prompt) > 8000 or not isinstance(model, str) or model not in installed_models():
+    if kind not in ("image", "video"):
+        raise web.HTTPBadRequest(text="Choose Image or Video.")
+    specs = VIDEO_MODELS if kind == "video" else MODELS
+    if not prompt or len(prompt) > 8000 or not isinstance(model, str) or model not in installed_models(specs):
         raise web.HTTPBadRequest(text="Enter a prompt and choose an installed model.")
     run_id = uuid.uuid4().hex
     if seed is None:
         seed = secrets.randbits(52)
     elif type(seed) is not int or not 0 <= seed < 2**53:
         raise web.HTTPBadRequest(text="Use a nonnegative seed below 2^53.")
-    info = {"prompt": prompt, "model": MODELS[model].label, "model_id": model,
+    info = {"prompt": prompt, "model": specs[model].label, "model_id": model,
             "seed": seed, "submitted": time.time()}
     source = None
     if parent:
@@ -293,9 +326,15 @@ async def submit(request, prompt, model, parent=None, *, session, seed=None):
         info["session_id"] = session.id
     output_prefix = (relative / run_id).as_posix()
     reference = (relative / source).as_posix() if source else None
-    payload = {"prompt": workflow(prompt, model, seed, output_prefix, reference,
-                                  external_session=session.id if session.custom else None),
-               "extra_data": {"extra_pnginfo": {"imagemagic": info}}}
+    if kind == "video":
+        if type(duration) is not int or not 1 <= duration <= MAX_DURATION:
+            raise web.HTTPBadRequest(text=f"Choose a playback length from 1 to {MAX_DURATION} seconds.")
+        info.update(kind="video", duration=duration, session_id=session.id)
+        graph = video_workflow(prompt, specs[model], seed, run_id, session.id, duration)
+    else:
+        graph = workflow(prompt, model, seed, output_prefix, reference,
+                         external_session=session.id if session.custom else None)
+    payload = {"prompt": graph, "extra_data": {"extra_pnginfo": {"imagemagic": info}}}
     port = request.transport.get_extra_info("sockname")[1]
     async with ClientSession() as session:
         async with session.post(f"http://127.0.0.1:{port}/prompt", json=payload) as result:
@@ -310,8 +349,15 @@ def image_info(path, modified):
 
 @lru_cache(maxsize=2048)
 def cached_image_info(path, modified):
-    with Image.open(path) as image:
-        info = json.loads(image.info["imagemagic"])
+    if path.suffix == ".mp4":
+        import av
+        with av.open(str(path)) as video:
+            info = json.loads(video.metadata["imagemagic"])
+        if not isinstance(info, dict) or info.get("kind") != "video":
+            raise ValueError("Missing video metadata.")
+    else:
+        with Image.open(path) as image:
+            info = json.loads(image.info["imagemagic"])
     model = MODELS.get(info.get("model_id"))
     if model and model.edit_with:
         info["edit_model_label"] = MODELS[model.edit_with].label
@@ -322,11 +368,16 @@ def cached_image_info(path, modified):
             "seconds": round(max(0, modified - info["submitted"]), 1)}
 
 
+def video_paths(folder):
+    return (path for path in folder.glob("*.mp4") if VIDEO_NAME.fullmatch(path.name))
+
+
 def iter_gallery_images(folder, *, require_readable=False, owner=None):
-    for path in folder.glob("*.png"):
+    for path in chain(folder.glob("*.png"), video_paths(folder)):
         try:
             item = image_info(path, path.stat().st_mtime)
-            if owner is None or (item.get("session_id") == owner and IMAGE_NAME.fullmatch(path.name)):
+            if owner is None or (item.get("session_id") == owner and
+                                 (IMAGE_NAME.fullmatch(path.name) or VIDEO_NAME.fullmatch(path.name))):
                 yield item
         except (Image.UnidentifiedImageError, ValueError, KeyError):
             continue
@@ -359,6 +410,39 @@ async def session_image(request):
     except (OSError, KeyError, ValueError):
         raise web.HTTPNotFound()
     return web.FileResponse(path)
+
+
+@routes.get("/studio/api/sessions/{session_id}/videos/{filename}")
+@routes.get("/studio/api/sessions/{session_id}/videos/{filename}/poster")
+async def session_video(request):
+    session = find_session(request.match_info["session_id"])
+    filename = request.match_info["filename"]
+    if not VIDEO_NAME.fullmatch(filename):
+        raise web.HTTPNotFound()
+    path = session_folder(session) / filename
+    try:
+        info = image_info(path, path.stat().st_mtime)
+        if session.custom and info.get("session_id") != session.id:
+            raise ValueError("Video belongs to another session.")
+        if request.path.endswith("/poster"):
+            poster = await asyncio.to_thread(video_poster, path)
+            return web.Response(body=poster, content_type="image/jpeg")
+    except (OSError, ValueError, KeyError):
+        raise web.HTTPNotFound()
+    return web.FileResponse(path)
+
+
+def video_poster(path):
+    import av
+    with av.open(str(path)) as video:
+        frame = next(video.decode(video=0), None)
+        if frame is None:
+            raise ValueError("Video has no frames.")
+        image = frame.to_image()
+    image.thumbnail((480, 480))
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG")
+    return buffer.getvalue()
 
 
 def trash_directory(folder):
@@ -396,7 +480,7 @@ async def delete_images(request):
         items = gallery_images(session)
         selected = next((item for item in items if item["file"] == body.get("file")), None)
         if selected is None:
-            raise web.HTTPNotFound(text="That image is no longer in this session.")
+            raise web.HTTPNotFound(text="That item is no longer in this session.")
         filenames = [selected["file"]]
         if body["scope"] == "card":
             root = selected.get("original") or selected["file"]
@@ -419,7 +503,7 @@ async def delete_images(request):
         try:
             move_to_trash(folder, filenames)
         except OSError as error:
-            raise web.HTTPConflict(text="Could not move the images to trash. Check the files and try again.") from error
+            raise web.HTTPConflict(text="Could not move the files to trash. Check the files and try again.") from error
     return web.json_response({"deleted": filenames})
 
 
@@ -435,7 +519,8 @@ def trash_snapshot(trash, owner=None):
         if owner:
             images.extend(batch / item["file"] for item in iter_gallery_images(batch, owner=owner, require_readable=True))
         else:
-            images.extend(path for path in batch.glob("*.png") if path.resolve() == path and path.is_file())
+            images.extend(path for path in chain(batch.glob("*.png"), video_paths(batch))
+                          if path.resolve() == path and path.is_file())
     names = sorted(path.relative_to(trash).as_posix() for path in images)
     revision = hashlib.sha256(json.dumps(names).encode()).hexdigest()
     return images, revision
@@ -445,7 +530,9 @@ def history_for_images(session, images):
     """Index only jobs that produced one of the confirmed session files."""
     targets = defaultdict(set)
     for image in images:
-        if IMAGE_NAME.fullmatch(image.name):
+        if VIDEO_NAME.fullmatch(image.name):
+            targets[image.name].add(image.name)
+        elif IMAGE_NAME.fullmatch(image.name):
             run_id = image.name.split("_", 1)[0]
             prefix = run_id if session.custom else (session.folder.relative_to(OUTPUT.parent) / run_id).as_posix()
             targets[prefix].add(image.name)
@@ -453,12 +540,14 @@ def history_for_images(session, images):
         return {}
 
     def saved_names(job):
-        # Studio workflows use node 12 to save exactly one image per job.
+        # Studio workflows use node 12 to save one gallery item per job.
         save = job[2].get("12", {})
         inputs = save.get("inputs", {})
         pnginfo = job[3].get("extra_pnginfo")
         if not isinstance(pnginfo, dict) or not isinstance(pnginfo.get("imagemagic"), dict):
             return ()
+        if save.get("class_type") == "ImageMagicSaveSessionVideo" and inputs.get("session_id") == session.id:
+            return targets.get(f"{inputs.get('run_id')}_00001_.mp4", ())
         if session.custom:
             if save.get("class_type") == "ImageMagicSaveSessionImage" and inputs.get("session_id") == session.id:
                 run_id = inputs.get("run_id")
@@ -471,16 +560,16 @@ def history_for_images(session, images):
         return ()
 
     queue = PromptServer.instance.prompt_queue
-    # A PNG can already exist while its worker is still publishing history.
+    # A file can already exist while its worker is still publishing history.
     running, pending = queue.get_current_queue_volatile()
     if any(saved_names(job) for job in (*running, *pending)):
-        raise web.HTTPConflict(text="An image is still being saved. Try again when its job finishes.")
+        raise web.HTTPConflict(text="An item is still being saved. Try again when its job finishes.")
     by_name = defaultdict(list)
     for job_id, record in queue.get_history().items():
         names = saved_names(record["prompt"])
         if not names:
             continue
-        if not session.custom:
+        if not session.custom and record["prompt"][2]["12"]["class_type"] == "SaveImage":
             # ComfyUI records the actual counter suffix for a default-folder save.
             output = record["outputs"].get("12", {}).get("images", [])
             names = names.intersection(entry["filename"] for entry in output)
@@ -510,6 +599,8 @@ def session_in_queue(session):
     for job in (*running, *queued):
         for node in job[2].values():
             inputs = node.get("inputs", {})
+            if node.get("class_type") == "ImageMagicSaveSessionVideo" and inputs.get("session_id") == session.id:
+                return True
             if session.custom:
                 if (node.get("class_type") in {"ImageMagicSaveSessionImage", "ImageMagicLoadSessionImage"}
                         and inputs.get("session_id") == session.id):
@@ -539,7 +630,7 @@ def session_deletion_snapshot(session):
     entries = []
     for path in files:
         if path.resolve() != path:
-            raise web.HTTPConflict(text="A session image points outside its folder. Check its location first.")
+            raise web.HTTPConflict(text="A session file points outside its folder. Check its location first.")
         stat = path.stat()
         entries.append((path.relative_to(trash.parent).as_posix(), stat.st_size, stat.st_mtime_ns))
     revision = hashlib.sha256(json.dumps([folder.name, sorted(entries)]).encode()).hexdigest()
@@ -552,7 +643,7 @@ async def preview_session_deletion(request):
     try:
         info, _, _ = session_deletion_snapshot(session)
     except OSError as error:
-        raise web.HTTPConflict(text="Could not count all the images. Check the files and try again.") from error
+        raise web.HTTPConflict(text="Could not count all the items. Check the files and try again.") from error
     return web.json_response(info, headers={"Cache-Control": "no-store"})
 
 
@@ -560,7 +651,7 @@ async def preview_session_deletion(request):
 async def delete_session(request):
     body = await request.json()
     if not isinstance(body, dict) or not isinstance(body.get("revision"), str):
-        raise web.HTTPBadRequest(text="Review the image count before deleting this session.")
+        raise web.HTTPBadRequest(text="Review the item count before deleting this session.")
     async with queue_lock:
         session = find_session(request.match_info["session_id"])
         if session_in_queue(session):

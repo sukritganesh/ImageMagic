@@ -17,6 +17,7 @@ except ImportError:  # Python 3.11 and 3.12, including Ubuntu 24.04.
 
 SESSION_ID = re.compile(r"[0-9a-f]{32}")
 IMAGE_NAME = re.compile(r"[0-9a-f]{32}_\d+_\.png")
+VIDEO_NAME = re.compile(r"[0-9a-f]{32}_00001_\.mp4")
 CUSTOM_MARKER = ".imagemagic-session"
 
 

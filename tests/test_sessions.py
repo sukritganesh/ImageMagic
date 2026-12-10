@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import av
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image, PngImagePlugin
@@ -24,6 +25,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                                 get_history=self.history.copy, delete_history_item=self.history.pop)
         files = {"diffusion_models": ["flux-2-klein-4b-fp8.safetensors"], "text_encoders": ["qwen_3_4b.safetensors"],
                  "vae": ["flux2-vae.safetensors"]}
+        self.model_files = files
         modules = {
             "folder_paths": SimpleNamespace(get_output_directory=lambda: temp.name, get_filename_list=files.__getitem__),
             "server": SimpleNamespace(PromptServer=SimpleNamespace(instance=SimpleNamespace(routes=routes, prompt_queue=queue))),
@@ -59,6 +61,70 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.queued["extra_data"]["extra_pnginfo"]["imagemagic"]["seed"], 0)
         for invalid in (-1, 2**53, True, "0"):
             self.assertEqual((await self.client.post(url, json={"prompt": "prairie", "seed": invalid})).status, 400)
+
+    async def test_video_picker_and_exact_playback_bounds(self):
+        model = "wan22-5b"
+        spec = self.studio["VIDEO_MODELS"][model]
+        list_url = "/studio/api/models?kind=video"
+        self.model_files["diffusion_models"].append(spec.checkpoint)
+        self.model_files["vae"].append(spec.vae)
+        self.assertEqual(await (await self.client.get(list_url)).json(), {})
+        self.model_files["text_encoders"].append(spec.encoder)
+        self.assertEqual(await (await self.client.get(list_url)).json(), {model: spec.label})
+        self.assertNotIn(model, await (await self.client.get("/studio/api/models")).json())
+        url = "/studio/api/generate"
+        body = {"session": await self.create_session("Clips"), "kind": "video", "model": model, "prompt": "Waves"}
+        for duration in (1, 3, 5):
+            self.assertEqual((await self.client.post(url, json=dict(body, duration=duration))).status, 200)
+            graph = self.queued["prompt"]
+            latent = graph["5"]["inputs"]
+            self.assertEqual((latent["width"], latent["height"], latent["length"]), (832, 480, duration * 24 + 1))
+            self.assertEqual(graph["10"]["inputs"]["length"], duration * 24)
+            self.assertEqual(graph["11"]["inputs"]["fps"], 24)
+            self.assertEqual(graph["12"]["inputs"]["session_id"], body["session"])
+        for invalid in (0, 6, 1.5, True, "3", None):
+            self.assertEqual((await self.client.post(url, json=dict(body, duration=invalid))).status, 400)
+        for change in ({"kind": "image"}, {"model": "fp8"}):
+            self.assertEqual((await self.client.post(url, json=dict(body, **change))).status, 400)
+
+    async def test_video_gallery_playback_trash_and_history(self):
+        for custom in (False, True):
+            with self.subTest(custom=custom):
+                session = self.studio["catalog"].create("Clip", self.output.parent / "Clip" if custom else None)
+                run_id = "a" * 32
+                filename = run_id + "_00001_.mp4"
+                path = session.folder / filename
+                info = {"session_id": session.id, "prompt": "Waves", "kind": "video", "model": "Wan 2.2 · 5B",
+                        "submitted": 0, "duration": 1}
+                with av.open(str(path), "w", options={"movflags": "use_metadata_tags"}) as container:
+                    container.metadata["imagemagic"] = json.dumps(info)
+                    stream = container.add_stream("libx264", rate=24)
+                    stream.width = stream.height = 32
+                    frame = av.VideoFrame(32, 32, "yuv420p")
+                    for packet in stream.encode(frame) + stream.encode():
+                        container.mux(packet)
+                url = "/studio/api/sessions/" + session.id
+                media = url + "/videos/" + filename
+                entry, = await (await self.client.get("/studio/api/gallery?session=" + session.id)).json()
+                self.assertEqual((entry["kind"], entry["duration"], entry["file"]), ("video", 1, filename))
+                self.assertEqual((await self.client.get(media, headers={"Range": "bytes=0-99"})).status, 206)
+                self.assertEqual((await self.client.get(media + "/poster")).content_type, "image/jpeg")
+                self.assertEqual((await self.client.post("/studio/api/edit", json={"source": filename})).status, 400)
+                self.assertEqual((await (await self.client.get(url + "/deletion")).json())["images"], 1)
+                payload = {"session": session.id, "file": filename, "scope": "version"}
+                self.assertEqual((await self.client.post("/studio/api/delete", json=payload)).status, 200)
+                save = {"class_type": "ImageMagicSaveSessionVideo", "inputs": {"session_id": session.id, "run_id": run_id}}
+                job = [0, "clip-job", {"12": save}, {"extra_pnginfo": {"imagemagic": info}}, ["12"]]
+                self.running.append(job)
+                self.assertTrue(self.studio["session_in_queue"](session))
+                trash = await (await self.client.get("/studio/api/trash?session=" + session.id)).json()
+                self.assertEqual(trash["count"], 1)
+                confirm = {"session": session.id, "revision": trash["revision"]}
+                self.assertEqual((await self.client.post("/studio/api/trash/empty", json=confirm)).status, 409)
+                self.running.clear()
+                self.history["clip-job"] = {"prompt": job, "outputs": {}}
+                self.assertEqual((await self.client.post("/studio/api/trash/empty", json=confirm)).status, 200)
+                self.assertNotIn("clip-job", self.history)
 
     async def test_desktop_session_creation_matches_list_and_legacy_open(self):
         response = await self.client.post("/studio/api/sessions", json={"name": "Studio"})

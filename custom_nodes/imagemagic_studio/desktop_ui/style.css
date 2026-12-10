@@ -105,3 +105,10 @@ figcaption,.detail label{font-size:13px;color:var(--muted);margin-top:6px}
 .gallery-page .status{order:1;flex:none}
 #composer .controls{border:0}
 #grid{align-items:start}
+.media-settings{display:flex;align-items:end;flex-wrap:wrap;gap:8px 16px;margin-bottom:12px}
+.media-settings label{display:grid;gap:4px}
+#videoSize{align-self:center;color:var(--muted);font-size:13px}
+#installVideo a{color:var(--lime)}
+#player{display:block;width:100%;max-height:55vh;background:#10120f}
+.video-card .expand-photo{cursor:pointer}
+.video-card .expand-photo::after{content:"▶";position:absolute;bottom:8px;left:8px;background:#151914e6;color:var(--paper);border-radius:50%;padding:5px 8px;font-size:13px}
