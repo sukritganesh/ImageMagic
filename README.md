@@ -53,6 +53,10 @@ If you prefer to download in your browser, save `flux-2-klein-9b-fp8.safetensors
 
 From the source or install folder, run `.\setup.ps1 -ZImageTurbo` and reopen the session. Choose **Z-Image-Turbo · BF16** to generate 1024 × 1024 images in eight steps. The setup reuses Klein’s Qwen encoder and downloads about 12.6 GB for the checkpoint and decoder. Instruction edits of these images use Klein 4B FP8. [ComfyUI workflow](https://docs.comfy.org/tutorials/image/z-image/z-image-turbo)
 
+## Compare the models
+
+See how the three Klein configurations and Z-Image-Turbo handled the same eight prompts on a 16 GB RTX 5080. The gallery shows all 32 images side by side by scene, including the same home office prompted two ways. It includes generation times, peak VRAM, and the full-resolution originals. [Browse the model benchmark](docs/benchmarks/rtx-5080/README.md)
+
 ## Use the gallery
 
 - Choose a model and enter a prompt. Klein 4B FP8 is the four-step default. Optional Klein 9B FP8 also uses four steps. Compact uses a smaller 4B checkpoint and encodes text on the CPU. Base uses 50 steps.
