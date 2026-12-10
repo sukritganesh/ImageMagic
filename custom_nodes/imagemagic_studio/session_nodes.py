@@ -46,6 +46,35 @@ class SaveSessionImage:
         return ()
 
 
+class SaveSessionVideo:
+    CATEGORY = "ImageMagic"
+    FUNCTION = "save"
+    RETURN_TYPES = ()
+    OUTPUT_NODE = True
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"video": ("VIDEO",), "session_id": ("STRING",), "run_id": ("STRING",)},
+                "hidden": {"extra_pnginfo": "EXTRA_PNGINFO"}}
+
+    def save(self, video, session_id, run_id, extra_pnginfo=None):
+        from comfy_api.latest import Types
+
+        if not SESSION_ID.fullmatch(run_id):
+            raise ValueError("Invalid video identifier.")
+        session = Catalog(Path(folder_paths.get_output_directory()) / "ImageMagic").get(session_id)
+        if session.id == "previous":
+            session.folder.mkdir(parents=True, exist_ok=True)
+        folder = session.require_folder()
+        filename = run_id + "_00001_.mp4"
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            path = Path(tmp) / filename
+            video.save_to(str(path), format=Types.VideoContainer.MP4, codec=Types.VideoCodec.H264,
+                          metadata={"imagemagic": extra_pnginfo["imagemagic"]})
+            path.replace(folder / filename)
+        return ()
+
+
 class LoadSessionImage:
     CATEGORY = "ImageMagic"
     FUNCTION = "load"
@@ -80,4 +109,5 @@ class LoadSessionImage:
         return (torch.from_numpy(pixels).unsqueeze(0),)
 
 
-NODE_CLASS_MAPPINGS = {"ImageMagicSaveSessionImage": SaveSessionImage, "ImageMagicLoadSessionImage": LoadSessionImage}
+NODE_CLASS_MAPPINGS = {"ImageMagicSaveSessionImage": SaveSessionImage, "ImageMagicLoadSessionImage": LoadSessionImage,
+                       "ImageMagicSaveSessionVideo": SaveSessionVideo}

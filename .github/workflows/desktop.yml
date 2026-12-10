@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install "aiohttp>=3.11.8" pillow filelock psutil
+      - run: python -m pip install "aiohttp>=3.11.8" pillow filelock psutil av
       - run: python -m unittest discover -s tests
       - if: runner.os == 'Linux'
         run: |
@@ -76,7 +76,7 @@ jobs:
           cd dist
           sha256sum *.exe *.deb *.tar.gz > SHA256SUMS.txt
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "ImageMagic $GITHUB_REF_NAME" --notes "Local image generation and editing on Windows and Linux. Choose the Windows installer, Linux Debian package, or Linux per-user tarball. Setup guides and SHA-256 checksums are attached."
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "ImageMagic $GITHUB_REF_NAME" --notes "Generate local images and 1–5 second videos on Windows and Linux. Choose Video in a session to install Wan 2.2 5B and generate 832 × 480 MP4 clips. Choose the Windows installer, Linux Debian package, or Linux per-user tarball. Setup guides and SHA-256 checksums are attached."
           fi
           test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
           gh release upload "$GITHUB_REF_NAME" ./* --clobber

@@ -28,8 +28,8 @@ Package: imagemagic-studio
 Version: $version
 Architecture: amd64
 Maintainer: ImageMagic contributors <noreply@github.com>
-Depends: python3 (>= 3.11), python3-venv, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, git, curl, zenity
-Description: ImageMagic local image generation and editing studio
- A GTK desktop gallery and editor powered by ComfyUI and FLUX.
+Depends: python3 (>= 3.11), python3-venv, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, git, curl, zenity, gstreamer1.0-libav, gstreamer1.0-plugins-good
+Description: ImageMagic local image and video generation studio
+ A GTK desktop gallery and editor powered by ComfyUI with FLUX and Wan.
 EOF
 SOURCE_DATE_EPOCH="$epoch" dpkg-deb --root-owner-group --build "$deb" "$out/imagemagic-studio_${version}_amd64.deb"

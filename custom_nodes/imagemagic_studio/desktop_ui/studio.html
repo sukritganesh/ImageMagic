@@ -10,13 +10,22 @@
 <a class="back-link" href="/studio/desktop/sessions.html">← All sessions</a>
 <h1 id="sessionTitle"></h1>
 <form id="composer">
+  <div class="media-settings">
+    <label>Generate<select id="kind"><option value="image">Image</option><option value="video">Video</option></select></label>
+    <label>Model<select id="model" aria-label="Generation model"></select></label>
+    <label id="durationField" hidden>Playback length<select id="duration">
+      <option value="1">1 second</option><option value="2">2 seconds</option><option selected value="3">3 seconds</option>
+      <option value="4">4 seconds</option><option value="5">5 seconds</option></select></label>
+    <span id="videoSize" hidden>832 × 480 · 24 fps</span>
+  </div>
+  <p id="installVideo" hidden><a href="/studio/install-wan">Download Wan 2.2 · 5B (18.1 GB)</a> to generate videos on this computer.</p>
   <label for="prompt">Prompt</label>
   <textarea id="prompt" aria-label="Image prompt" placeholder="Describe the image you want to make…" required maxlength="8000"></textarea>
-  <div class="controls"><select id="model" aria-label="Generation model"></select><button id="generate" disabled>Generate</button></div>
+  <div class="controls"><button id="generate" disabled>Generate image</button></div>
 </form>
 <div class="status" id="status" role="status"></div>
-<div class="section"><h2>Your images</h2><div class="gallery-actions"><span id="count"></span><button class="quiet" id="emptyTrash" aria-haspopup="dialog">Empty trash</button></div></div>
-<div class="gallery-scroll"><p id="empty" hidden>No images yet.</p><div id="grid"></div></div>
+<div class="section"><h2>Gallery</h2><div class="gallery-actions"><span id="count"></span><button class="quiet" id="emptyTrash" aria-haspopup="dialog">Empty trash</button></div></div>
+<div class="gallery-scroll"><p id="empty" hidden>Your images and videos will appear here.</p><div id="grid"></div></div>
 </main>
 <dialog id="viewer" aria-labelledby="detailTitle">
   <div class="dialog-head"><h2 id="detailTitle">Image details</h2><button id="closeViewer" class="quiet" autofocus>Close ✕</button></div>
@@ -24,7 +33,7 @@
     <div>
       <div class="photos">
         <figure id="originalFigure" hidden><button class="expand-photo" id="expandOriginal" aria-label="Expand original image" aria-haspopup="dialog"><img id="originalPhoto" alt="Original image"></button><figcaption id="originalLabel"></figcaption></figure>
-        <figure><button class="expand-photo" id="expandDetail" aria-label="Expand selected image" aria-haspopup="dialog"><img id="detailPhoto" alt=""></button><figcaption id="versionLabel"></figcaption></figure>
+        <figure><button class="expand-photo" id="expandDetail" aria-label="Expand selected image" aria-haspopup="dialog"><img id="detailPhoto" alt=""></button><video id="player" controls playsinline preload="metadata" hidden></video><figcaption id="versionLabel"></figcaption></figure>
       </div>
       <div class="version-controls"><div id="modalPager" class="pager"></div><button class="quiet" id="compare" hidden></button></div>
     </div>
@@ -82,6 +91,7 @@ async function json(url, options){
   return response.json();
 }
 function imageUrl(item){
+  if(item.kind==='video') return '/studio/api/sessions/'+encodeURIComponent(sessionId)+'/videos/'+encodeURIComponent(item.file);
   if(item.subfolder===null) return '/studio/api/sessions/'+encodeURIComponent(sessionId)+'/images/'+encodeURIComponent(item.file);
   return '/view?'+new URLSearchParams({filename:item.file,subfolder:item.subfolder,type:'output'});
 }
@@ -216,8 +226,11 @@ function pager(container, group){
 function makeCard(group){
   const card=document.createElement('article');
   card.innerHTML='<div class="picture"><button class="expand-photo" aria-haspopup="dialog"><img alt="" loading="lazy"></button><div class="pager"></div></div><button class="open-card" aria-haspopup="dialog"><span class="card-prompt"></span><span class="caption"><span></span><span></span></span></button>';
-  card.querySelector('.expand-photo').onclick=()=>openPhoto(group,group.versions[group.index]);
-  card.querySelector('.caption').title='Time from submission to saved PNG, including queue time';
+  card.querySelector('.expand-photo').onclick=()=>{
+    const item=group.versions[group.index];
+    if(item.kind==='video') card.querySelector('.open-card').click();
+    else openPhoto(group,item);
+  };
   card.querySelector('.open-card').onclick=()=>{
     opened=group; compareOriginal=true; $('instruction').value='';
     renderDetails(); $('viewer').showModal();
@@ -228,7 +241,15 @@ function renderDetails(){
   const group=opened, item=group.versions[group.index];
   const original=group.versions.find(v=>v.file===group.root);
   const canCompare=!!original && item.file!==group.root;
-  $('detailPhoto').src=imageUrl(item); $('detailPhoto').alt=item.prompt;
+  const video=item.kind==='video', url=imageUrl(item);
+  $('detailTitle').textContent=video?'Video details':'Image details';
+  $('editForm').hidden=$('expandDetail').hidden=video;
+  $('player').hidden=!video;
+  if(video){
+    if($('player').getAttribute('src')!==url) $('player').src=url;
+  }else{
+    $('detailPhoto').src=url; $('detailPhoto').alt=item.prompt;
+  }
   $('originalFigure').hidden=!(canCompare && compareOriginal);
   if(!$('originalFigure').hidden){
     $('originalPhoto').src=imageUrl(original);
@@ -236,24 +257,27 @@ function renderDetails(){
   }
   $('compare').hidden=!canCompare;
   $('compare').textContent=compareOriginal?'View edit only':'Compare with original';
-  $('versionLabel').textContent=(item.parent?'Version '+(group.index+1):'Original')+' · '+item.model;
+  $('versionLabel').textContent=(video?item.duration+' s · 832 × 480':item.parent?'Version '+(group.index+1):'Original')+' · '+item.model;
   $('promptHeading').textContent=item.parent?'Edit instruction':'Prompt';
   $('description').textContent=item.prompt;
   $('saveEdit').textContent=item.edit_model_label?'Edit with '+item.edit_model_label+' ↗':'Generate edit ↗';
   $('editStatus').textContent=editMessages.get(group.root) || '';
-  $('deleteVersion').textContent=group.versions.length===1?'Delete image':'Delete this version';
+  $('deleteVersion').textContent=video?'Delete video':group.versions.length===1?'Delete image':'Delete this version';
   $('deleteCard').hidden=group.versions.length===1;
   $('deleteVersion').disabled=$('deleteCard').disabled=deleting;
   pager($('modalPager'),group);
 }
 function paint(group){
   const item=group.versions[group.index], card=group.card;
-  card.querySelector('img').src=imageUrl(item);
+  const video=item.kind==='video';
+  card.querySelector('img').src=imageUrl(item)+(video?'/poster':'');
+  card.classList.toggle('video-card',video);
   card.querySelector('.card-prompt').textContent=item.prompt;
-  card.querySelector('.open-card').setAttribute('aria-label','Image details: '+item.prompt);
-  card.querySelector('.expand-photo').setAttribute('aria-label','Expand image: '+item.prompt);
+  card.querySelector('.open-card').setAttribute('aria-label',(video?'Video details: ':'Image details: ')+item.prompt);
+  card.querySelector('.expand-photo').setAttribute('aria-label',(video?'Open video: ':'Expand image: ')+item.prompt);
   const [model,elapsed]=card.querySelector('.caption').children;
-  model.textContent=item.model; elapsed.textContent=item.seconds.toFixed(1)+' s';
+  model.textContent=item.model; elapsed.textContent=video?item.duration+' s clip':item.seconds.toFixed(1)+' s';
+  elapsed.title='Generated in '+item.seconds.toFixed(1)+' seconds, including queue time';
   pager(card.querySelector('.pager'),group);
   if(opened===group) renderDetails();
 }
@@ -292,7 +316,7 @@ function updateGallery(items){
       showPhoto(versions.find(item=>item.file===photoFile) || versions[group.index]);
     }
   }
-  $('count').textContent=groups.size+' '+(groups.size===1?'image':'images');
+  $('count').textContent=groups.size+' '+(groups.size===1?'item':'items');
   $('empty').hidden=!!groups.size;
 }
 function finishEdit(id,message){
@@ -321,17 +345,17 @@ async function refresh(){
       if(active){missing.delete(id);continue}
       if(!missing.has(id)){missing.add(id);continue}
       missing.delete(id); pending.delete(id); savePending();
-      $('status').textContent='Queue cleared. Saved images are in the gallery.';
+      $('status').textContent='Queue cleared. Finished work is in the gallery.';
       finishEdit(id,$('status').textContent);
       continue;
     }
     pending.delete(id); savePending();
     const error=entry.status.messages.find(x=>x[0]==='execution_error');
     $('status').textContent=error?'Generation failed. '+error[1].exception_message:
-      entry.status.status_str==='success'?'Image saved.':'Generation interrupted.';
+      entry.status.status_str==='success'?'Saved to gallery.':'Generation interrupted.';
     finishEdit(id,$('status').textContent);
   }
-  if(pending.size) $('status').textContent=pending.size+' '+(pending.size===1?'image':'images')+' queued or generating…';
+  if(pending.size) $('status').textContent=pending.size+' '+(pending.size===1?'job':'jobs')+' queued or generating…';
 }
 async function poll(){
   try{await refresh()}catch(e){$('status').textContent='Studio connection interrupted. Reconnecting…'}
@@ -342,13 +366,14 @@ $('composer').onsubmit=async e=>{
   const prompt=$('prompt').value.trim(); if(!prompt || $('generate').disabled) return;
   $('generate').disabled=true;
   try{
-    const job=await json('/studio/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:sessionId,prompt,model:$('model').value})});
-    pending.add(job.prompt_id); savePending(); $('status').textContent='Image queued…'; $('prompt').select();
+    const kind=$('kind').value;
+    const job=await json('/studio/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:sessionId,prompt,model:$('model').value,kind,duration:Number($('duration').value)})});
+    pending.add(job.prompt_id); savePending(); $('status').textContent=kind==='video'?'Video queued…':'Image queued…'; $('prompt').select();
   }catch(e){$('status').textContent='Could not submit. '+e.message}
-  finally{$('generate').disabled=false}
+  finally{$('generate').disabled=!$('model').value}
 };
 $('closeViewer').onclick=()=>$('viewer').close();
-$('viewer').addEventListener('close',()=>{opened=null});
+$('viewer').addEventListener('close',()=>{opened=null; $('player').pause(); $('player').removeAttribute('src'); $('player').load()});
 function confirmDeletion(title, explanation, label, action){
   $('deleteTitle').textContent=title;
   $('deleteExplanation').textContent=explanation;
@@ -364,10 +389,10 @@ function askDelete(scope){
   const card=scope==='card';
   const target={session:sessionId,scope,file:item.file};
   if(card) target.versions=group.versions.map(version=>version.file);
-  const title=card?'Delete entire card?':count===1?'Delete image?':
+  const title=card?'Delete entire card?':item.kind==='video'?'Delete video?':count===1?'Delete image?':
     item.file===group.root?'Delete the original?':'Delete version '+(group.index+1)+' of '+count+'?';
   const explanation=card?'All '+count+' versions will move to this session’s trash.':
-    count===1?'This image will move to trash and its card will disappear.':
+    count===1?'This item will move to the session’s trash.':
     'This image will move to trash. The other versions will stay on this card and can still be edited.';
   confirmDeletion(title,explanation,'Move to trash',()=>deleteImages(target,group));
 }
@@ -379,7 +404,7 @@ async function deleteImages(target,group){
   let message;
   try{
     const result=await json('/studio/api/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(target)});
-    message=result.deleted.length===1?'Image moved to trash.':result.deleted.length+' images moved to trash.';
+    message=result.deleted.length===1?'Moved to trash.':result.deleted.length+' items moved to trash.';
   }catch(error){message=error.message}
   deleting=false;
   $('status').textContent=message;
@@ -394,7 +419,7 @@ $('emptyTrash').onclick=async()=>{
     const trash=await json('/studio/api/trash?session='+encodeURIComponent(sessionId));
     if(!trash.count){$('status').textContent='This session’s trash is empty.'; return}
     if(document.querySelector('dialog[open]')) return;
-    const amount=trash.count+(trash.count===1?' image':' images');
+    const amount=trash.count+(trash.count===1?' item':' items');
     button.disabled=false;
     button.focus();
     confirmDeletion('Empty this session’s trash?',amount+' will be permanently deleted. This cannot be undone.',
@@ -430,14 +455,36 @@ $('editForm').onsubmit=async event=>{
   }
 };
 $('prompt').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)) $('composer').requestSubmit()};
+const modelLists={image:{},video:{}}, selectedModel={};
+function showModels(){
+  const kind=$('kind').value, video=kind==='video', model=$('model');
+  model.replaceChildren();
+  for(const [key,name] of Object.entries(modelLists[kind])) model.add(new Option(name,key));
+  if(selectedModel[kind] in modelLists[kind]) model.value=selectedModel[kind];
+  if(video && !model.length) model.add(new Option('Wan 2.2 · 5B (download required)',''));
+  model.disabled=!model.value;
+  $('installVideo').hidden=!video || !!model.value;
+  $('durationField').hidden=$('videoSize').hidden=!video;
+  $('prompt').placeholder=video?'Describe the scene and how it moves…':'Describe the image you want to make…';
+  $('prompt').setAttribute('aria-label',video?'Video prompt':'Image prompt');
+  $('generate').textContent=video?'Generate video':'Generate image';
+  $('generate').disabled=!model.value;
+}
+$('kind').onchange=showModels;
+$('model').onchange=()=>{selectedModel[$('kind').value]=$('model').value};
+async function refreshVideoModel(error){
+  try{
+    modelLists.video=await json('/studio/api/models?kind=video');
+    showModels(); $('status').textContent=error || '';
+  }catch(e){$('status').textContent=e.message}
+}
 async function init(){
   try{
     const session = await json('/studio/session/' + encodeURIComponent(sessionId));
     $('sessionTitle').textContent = session.name;
     document.title = session.name + ' · ImageMagic';
-    const models=await json('/studio/api/models');
-    for(const [key,name] of Object.entries(models)) $('model').add(new Option(name,key));
-    $('generate').disabled=!$('model').length; if(!$('model').length) $('status').textContent='Waiting for model files.';
+    modelLists.image=await json('/studio/api/models');
+    await refreshVideoModel('');
   }catch(e){$('status').textContent=e.message}
   poll();
 }

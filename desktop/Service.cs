@@ -17,6 +17,8 @@ namespace ImageMagic
     }
     internal class Picture
     {
+        public string kind { get; set; }
+        public int duration { get; set; }
         public string file { get; set; }
         public string original { get; set; }
         public string prompt { get; set; }
@@ -67,6 +69,11 @@ namespace ImageMagic
                     return json.Deserialize<T>(content);
                 }
             }
+        }
+        internal Uri VideoUrl(Session session, Picture item, bool poster)
+        {
+            return new Uri(client.BaseAddress, "/studio/api/sessions/" + Uri.EscapeDataString(session.id)
+                + "/videos/" + Uri.EscapeDataString(item.file) + (poster ? "/poster" : ""));
         }
         public void Dispose() { client.Dispose(); }
     }

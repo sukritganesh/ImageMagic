@@ -1,4 +1,4 @@
-param([switch]$AllModels, [switch]$Klein9B, [switch]$ZImageTurbo)
+param([switch]$AllModels, [switch]$Klein9B, [switch]$ZImageTurbo, [switch]$WanVideo)
 
 $ErrorActionPreference = 'Stop'
 $runtime = Join-Path $PSScriptRoot 'ComfyUI_windows_portable'
@@ -57,6 +57,7 @@ try {
     $groups = @('default')
     if ($AllModels) { $groups += 'all' }
     if ($ZImageTurbo) { $groups += 'z-image-turbo' }
+    if ($WanVideo) { $groups += 'wan-video' }
     if ($Klein9B) { $groups += 'klein9b' }
     foreach ($file in $files) {
         if ($groups -contains $file.group -and !$file.gated) {

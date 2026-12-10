@@ -33,6 +33,7 @@ namespace ImageMagic
         {
             long turn = ++navigation;
             var models = await api.Request<Dictionary<string, string>>("/studio/api/models");
+            var videoModels = await api.Request<Dictionary<string, string>>("/studio/api/models?kind=video");
             if (turn != navigation) return;
             session = item; Title = item.name + " · ImageMagic"; cards.Clear(); signature = null;
             var layout = new DockPanel(); var top = new StackPanel();
@@ -40,8 +41,9 @@ namespace ImageMagic
             top.Children.Add(back); Heading(top, item.name);
             var form = new StackPanel();
             var prompt = Input("Image prompt", true, 8000); prompt.MaxHeight = 165;
-            form.Children.Add(Label("Prompt")); form.Children.Add(prompt);
-            var controls = Row();
+            var controls = new WrapPanel();
+            var kind = new ComboBox { ItemsSource = new[] { "Image", "Video" }, SelectedIndex = 0 };
+            var duration = new ComboBox { ItemsSource = new[] { "1 second", "2 seconds", "3 seconds", "4 seconds", "5 seconds" }, SelectedIndex = 2 };
             var model = new ComboBox
             {
                 ItemsSource = models,
@@ -51,16 +53,55 @@ namespace ImageMagic
                 Margin = new Thickness(0, 4, 12, 4),
                 VerticalContentAlignment = VerticalAlignment.Center
             };
-            AutomationProperties.SetName(model, "Generation model");
-            if (models.ContainsKey("fp8")) model.SelectedValue = "fp8"; else model.SelectedIndex = 0;
-            controls.Children.Add(model);
-            var generate = ButtonFor("Generate", async () =>
+            controls.Children.Add(Choice("Generate", kind));
+            controls.Children.Add(Choice("Model", model));
+            var length = Choice("Playback length", duration); controls.Children.Add(length);
+            var size = Label("832 × 480 · 24 fps", 13, Dim); controls.Children.Add(size);
+            form.Children.Add(controls);
+            Action selectKind = null;
+            var download = ButtonFor("Download Wan 2.2 · 5B (18.1 GB)", async () =>
+            {
+                if (installing) return;
+                installing = true;
+                try
+                {
+                    status.Text = "Installing video model files…";
+                    await App.Install(true);
+                    videoModels = await api.Request<Dictionary<string, string>>("/studio/api/models?kind=video");
+                }
+                finally { installing = false; }
+                if (session == item) { selectKind(); status.Text = ""; }
+            });
+            form.Children.Add(download); form.Children.Add(Label("Prompt")); form.Children.Add(prompt);
+            var generate = ButtonFor("Generate image", async () =>
             {
                 if (string.IsNullOrWhiteSpace(prompt.Text)) { prompt.Focus(); return; }
-                await Submit("/studio/api/generate", new { session = item.id, prompt = prompt.Text, model = model.SelectedValue }, item);
+                await Submit("/studio/api/generate", new { session = item.id, prompt = prompt.Text, model = model.SelectedValue,
+                    kind = kind.SelectedIndex == 1 ? "video" : "image", duration = duration.SelectedIndex + 1 }, item);
                 prompt.SelectAll();
             }, true);
-            generate.IsEnabled = models.Count > 0; controls.Children.Add(generate); form.Children.Add(controls);
+            string imageModel = models.ContainsKey("fp8") ? "fp8" : models.Keys.FirstOrDefault();
+            selectKind = () =>
+            {
+                bool video = kind.SelectedIndex == 1;
+                var choices = video ? videoModels : models;
+                var visibility = video ? Visibility.Visible : Visibility.Collapsed;
+                length.Visibility = size.Visibility = visibility;
+                model.ItemsSource = video && choices.Count == 0
+                    ? new Dictionary<string, string> { { "wan22-5b", "Wan 2.2 · 5B (download required)" } } : choices;
+                model.SelectedIndex = 0;
+                if (!video && imageModel != null) model.SelectedValue = imageModel;
+                model.IsEnabled = generate.IsEnabled = choices.Count > 0;
+                download.Visibility = video && choices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                generate.Content = video ? "Generate video" : "Generate image";
+                AutomationProperties.SetName(prompt, video ? "Video prompt" : "Image prompt");
+            };
+            kind.SelectionChanged += (s, e) =>
+            {
+                if (kind.SelectedIndex == 1 && model.SelectedValue != null) imageModel = (string)model.SelectedValue;
+                selectKind();
+            };
+            selectKind(); generate.HorizontalAlignment = HorizontalAlignment.Left; form.Children.Add(generate);
             prompt.KeyDown += (s, e) =>
             {
                 if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control && generate.IsEnabled)
@@ -73,24 +114,33 @@ namespace ImageMagic
             {
                 var info = await api.Request<Snapshot>("/studio/api/trash?session=" + item.id);
                 if (info.count == 0) { status.Text = "This session’s trash is empty."; return; }
-                Confirm("Empty this session’s trash?", info.count + " images will be permanently deleted.", "Delete permanently",
+                Confirm("Empty this session’s trash?", info.count + " items will be permanently deleted.", "Delete permanently",
                     async () =>
                     {
                         await api.Request<object>("/studio/api/trash/empty", new { session = item.id, info.revision });
                         status.Text = "Trash emptied.";
                     });
             });
-            DockPanel.SetDock(trash, Dock.Right); line.Children.Add(trash); count = Label("Your images", 22);
+            DockPanel.SetDock(trash, Dock.Right); line.Children.Add(trash); count = Label("Gallery", 22);
             line.Children.Add(count); top.Children.Add(line); DockPanel.SetDock(top, Dock.Top); layout.Children.Add(top);
             tiles = new UniformGrid { Columns = 3, VerticalAlignment = VerticalAlignment.Top }; layout.Children.Add(Scroll(tiles));
             status.Text = models.Count == 0 ? "Install a model to generate images." : "";
             content.Content = layout; await Gallery(item); prompt.Focus();
         }
 
+        StackPanel Choice(string title, ComboBox selector)
+        {
+            var field = new StackPanel { Margin = new Thickness(0, 0, 12, 8) };
+            field.Children.Add(Label(title, 13, Dim)); field.Children.Add(selector);
+            AutomationProperties.SetName(selector, title);
+            selector.MinHeight = 30;
+            return field;
+        }
+
         async Task Submit(string url, object data, Session item)
         {
             var result = await api.Request<Snapshot>(url, data); jobs[result.prompt_id] = item.id;
-            status.Text = "Image queued…";
+            status.Text = "Generation queued…";
         }
         async Task Refresh()
         {
@@ -104,7 +154,7 @@ namespace ImageMagic
                     History entry; string message;
                     if (history.TryGetValue(id, out entry))
                     {
-                        message = entry.status.status_str == "success" ? "Image saved." : "Generation interrupted.";
+                        message = entry.status.status_str == "success" ? "Saved to gallery." : "Generation interrupted.";
                         foreach (var ev in entry.status.messages ?? new object[0][])
                         {
                             if (ev.Length < 2 || (string)ev[0] != "execution_error") continue;
@@ -154,7 +204,7 @@ namespace ImageMagic
                 tiles.Children.Add(MakeCard(card));
             }
             foreach (string old in cards.Keys.Where(k => !keys.Contains(k)).ToArray()) cards.Remove(old);
-            count.Text = keys.Count == 0 ? "No images yet" : "Your images  ·  " + keys.Count;
+            count.Text = keys.Count == 0 ? "Your images and videos will appear here" : "Gallery  ·  " + keys.Count;
             if (detailsLayer != null && root.Children[root.Children.Count - 1] == detailsLayer && updateDetails != null)
                 await updateDetails();
         }
@@ -174,8 +224,10 @@ namespace ImageMagic
         Button Thumbnail(Picture item, double height, Func<Task> open)
         {
             var b = ButtonFor("", open); b.Padding = new Thickness(0); b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            AutomationProperties.SetName(b, "Expand image: " + item.prompt);
-            try { b.Content = new Image { Source = Bitmap(item, 480), Height = height, Stretch = Stretch.Uniform, SnapsToDevicePixels = true }; }
+            bool video = item.kind == "video";
+            AutomationProperties.SetName(b, (video ? "Play video: " : "Expand image: ") + item.prompt);
+            try { b.Content = new Image { Source = video ? new BitmapImage(api.VideoUrl(session, item, true)) : Bitmap(item, 480),
+                    Height = height, Stretch = Stretch.Uniform, SnapsToDevicePixels = true }; }
             catch (IOException) { b.Content = "Image unavailable"; }
             return b;
         }
@@ -197,16 +249,38 @@ namespace ImageMagic
         Border MakeCard(Card card)
         {
             var stack = new StackPanel(); var item = card.Selected;
-            stack.Children.Add(Thumbnail(item, 180, () => { Photo(card, card.Index); return Done(); }));
+            stack.Children.Add(Thumbnail(item, 180, () => { if (item.kind == "video") VideoDetails(card); else Photo(card, card.Index); return Done(); }));
             if (card.Versions.Length > 1) stack.Children.Add(Pager(card, RepaintCards));
             var caption = new StackPanel(); var text = Label(item.prompt);
             text.LineStackingStrategy = LineStackingStrategy.BlockLineHeight; text.LineHeight = 20;
             text.MaxHeight = 120; text.TextTrimming = TextTrimming.CharacterEllipsis; caption.Children.Add(text);
-            caption.Children.Add(Label(item.model + "  ·  " + item.seconds.ToString("0.0") + " s", 13, Dim));
-            var details = ButtonFor("", () => { Details(card); return Done(); }); details.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            details.Content = caption; AutomationProperties.SetName(details, "Image details: " + item.prompt); stack.Children.Add(details);
+            caption.Children.Add(Label(item.model + "  ·  " + (item.kind == "video" ? "▶ " + item.duration + " s clip" : item.seconds.ToString("0.0") + " s"), 13, Dim));
+            var details = ButtonFor("", () => { if (item.kind == "video") VideoDetails(card); else Details(card); return Done(); }); details.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            details.Content = caption; AutomationProperties.SetName(details, "Details: " + item.prompt); stack.Children.Add(details);
             var box = Box(stack, 8); box.Tag = card; return box;
         }
+        void VideoDetails(Card card)
+        {
+            var item = card.Selected; var body = new StackPanel();
+            Heading(body, "Video details");
+            var player = new MediaElement { Source = api.VideoUrl(session, item, false), Height = 300,
+                LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Close, Stretch = Stretch.Uniform };
+            player.Loaded += (s, e) => player.Play();
+            player.Unloaded += (s, e) => player.Close();
+            player.MediaFailed += (s, e) => status.Text = "Video playback failed. " + e.ErrorException.Message;
+            body.Children.Add(player);
+            body.Children.Add(Label(item.duration + " s · 832 × 480 · " + item.model, 14, Dim));
+            var controls = Row();
+            controls.Children.Add(ButtonFor("Replay", () => { player.Position = TimeSpan.Zero; player.Play(); return Done(); }));
+            controls.Children.Add(ButtonFor("Pause", () => { player.Pause(); return Done(); }));
+            controls.Children.Add(ButtonFor("Play", () => { player.Play(); return Done(); }));
+            body.Children.Add(controls); body.Children.Add(Label(item.prompt));
+            var actions = Row();
+            actions.Children.Add(ButtonFor("Delete video", () => { player.Pause(); ReviewDelete(card, false); return Done(); }));
+            actions.Children.Add(ButtonFor("Close", () => { Pop(); return Done(); }));
+            body.Children.Add(actions); Dialog(body);
+        }
+
         void Details(Card card)
         {
             var body = new StackPanel(); var scroll = Box(Scroll(body), 18);
@@ -248,7 +322,7 @@ namespace ImageMagic
         {
             string[] files = card.Versions.Select(v => v.file).ToArray();
             var item = card.Selected; var current = session;
-            Confirm(all ? "Delete entire card?" : "Delete this image?", all ? files.Length + " versions will move to this session’s trash." :
+            Confirm(all ? "Delete entire card?" : item.kind == "video" ? "Delete this video?" : "Delete this image?", item.kind == "video" ? "This video will move to the session’s trash." : all ? files.Length + " versions will move to this session’s trash." :
                 "This version will move to the session’s trash. Other versions stay in the gallery.", "Move to trash", async () =>
                 {
                     await api.Request<object>("/studio/api/delete", new { session = current.id, scope = all ? "card" : "version", file = item.file, versions = files });

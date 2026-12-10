@@ -88,6 +88,7 @@ if __name__ == "__main__":
     parser.add_argument("--all-models", action="store_true", help="also install Compact and Base")
     parser.add_argument("--klein9b", action="store_true", help="also install the gated Klein 9B model")
     parser.add_argument("--z-image-turbo", action="store_true")
+    parser.add_argument("--wan-video", action="store_true", help="install Wan 2.2 5B for video generation")
     options = parser.parse_args()
     groups = {"default"}
     if options.all_models:
@@ -96,6 +97,8 @@ if __name__ == "__main__":
         groups.add("klein9b")
     if options.z_image_turbo:
         groups.add("z-image-turbo")
+    if options.wan_video:
+        groups.add("wan-video")
     DATA.mkdir(parents=True, exist_ok=True)
     with (DATA / "setup.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)

@@ -116,16 +116,16 @@ async function review(session, notice = '') {
   confirmButton.disabled = true;
   session.revision = null;
   document.getElementById('deleteFolder').textContent = '';
-  explanation.textContent = 'Counting images…';
+  explanation.textContent = 'Counting items…';
   try {
     const response = await fetch(session.url + '/deletion');
     if (!response.ok) throw new Error(await response.text());
     const {images, trashed, revision, folder} = await response.json();
     if (selected !== session || !dialog.open) return;
-    const count = images + (images === 1 ? ' saved image' : ' saved images');
+    const count = images + (images === 1 ? ' saved item' : ' saved items');
     const trash = trashed ? ' and ' + trashed + ' more in trash' : '';
     explanation.textContent = notice + 'This session contains ' + count + trash +
-      '. Each saved version counts as one image. Deleting the session is permanent.';
+      '. Each video and each saved image version counts once. Deleting the session is permanent.';
     document.getElementById('deleteFolder').textContent = folder;
     session.revision = revision;
     confirmButton.disabled = false;

@@ -295,7 +295,7 @@ namespace ImageMagic
                         string url = "/studio/api/sessions/" + item.id;
                         var info = await api.Request<Snapshot>(url + "/deletion");
                         Confirm("Delete “" + item.name + "”?",
-                            info.images + " saved images and " + info.trashed + " in trash will be permanently deleted.\n" + info.folder,
+                            info.images + " saved items and " + info.trashed + " in trash will be permanently deleted.\n" + info.folder,
                             "Delete permanently", async () => { await api.Request<object>(url + "/delete", new { info.revision }); await Home(); });
                     });
                     DockPanel.SetDock(del, Dock.Right); line.Children.Add(del);
