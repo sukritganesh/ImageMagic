@@ -24,7 +24,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         queue = SimpleNamespace(get_current_queue_volatile=lambda: (self.running, self.pending),
                                 get_history=self.history.copy, delete_history_item=self.history.pop)
         files = {"diffusion_models": ["flux-2-klein-4b-fp8.safetensors"], "text_encoders": ["qwen_3_4b.safetensors"],
-                 "vae": ["flux2-vae.safetensors"]}
+                 "vae": ["flux2-vae.safetensors"], "latent_upscale_models": []}
         self.model_files = files
         modules = {
             "folder_paths": SimpleNamespace(get_output_directory=lambda: temp.name, get_filename_list=files.__getitem__),
@@ -86,6 +86,35 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.client.post(url, json=dict(body, duration=invalid))).status, 400)
         for change in ({"kind": "image"}, {"model": "fp8"}):
             self.assertEqual((await self.client.post(url, json=dict(body, **change))).status, 400)
+
+    async def test_ltx_picker_and_exact_audio_video_lengths(self):
+        key = "ltx25-distilled"
+        session = await self.create_session("LTX clips")
+        body = {"session": session, "kind": "video", "model": key, "prompt": "Rain on a roof", "seed": 42}
+        url = "/studio/api/generate"
+        manifest = json.loads((Path(__file__).resolve().parents[1] / "models.json").read_text())
+        for entry in (e for e in manifest if e["group"] == "ltx-video"):
+            self.assertEqual((await self.client.post(url, json=body)).status, 400)
+            folder, filename = entry["path"].split("/")
+            self.model_files[folder].append(filename)
+        picker = await (await self.client.get("/studio/api/video-models")).json()
+        self.assertTrue(picker[key]["installed"])
+        self.assertFalse(picker["wan22-5b"]["installed"])
+        self.assertEqual((picker[key]["fps"], picker[key]["max_duration"]), (16, 10))
+        self.assertEqual(await (await self.client.get("/studio/api/models?kind=video")).json(), {key: picker[key]["label"]})
+        for seconds in (1, 6, 10):
+            self.assertEqual((await self.client.post(url, json=dict(body, duration=seconds))).status, 200)
+            graph = self.queued["prompt"]
+            self.assertEqual(graph["video_latent"]["inputs"]["length"], 16 * seconds + 1)
+            self.assertEqual(graph["frames"]["inputs"]["length"], 16 * seconds)
+            self.assertEqual(graph["trim"]["inputs"]["duration"], seconds)
+            self.assertEqual(graph["video"]["inputs"], {"images": ["frames", 0], "audio": ["trim", 0], "fps": 16})
+            crop = graph["crop"]["inputs"]
+            self.assertEqual((crop["width"], crop["height"], crop["y"]), (832, 480, 16))
+            self.assertEqual(graph["12"]["inputs"]["session_id"], session)
+            self.assertEqual(self.queued["extra_data"]["extra_pnginfo"]["imagemagic"]["model_id"], key)
+        for invalid in (0, 11, 1.5, True, "10"):
+            self.assertEqual((await self.client.post(url, json=dict(body, duration=invalid))).status, 400)
 
     async def test_video_gallery_playback_trash_and_history(self):
         for custom in (False, True):

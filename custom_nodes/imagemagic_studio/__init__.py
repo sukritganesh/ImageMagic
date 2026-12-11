@@ -44,10 +44,30 @@ MODELS = {
     "z-image-turbo": Model("Z-Image-Turbo · BF16", "z_image_turbo_bf16.safetensors",
                           vae="ae.safetensors", clip_type="lumina2", edit_with="fp8"),
 }
-VIDEO_MODELS = {"wan22-5b": Model("Wan 2.2 · 5B", "wan2.2_ti2v_5B_fp16.safetensors",
-                                  "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "wan2.2_vae.safetensors", "wan")}
+
+class VideoModel(NamedTuple):
+    label: str
+    checkpoint: str
+    encoder: str
+    vae: str
+    clip_type: str
+    fps: int
+    max_duration: int
+    download_gb: float
+    audio_vae: str = ""
+    upscaler: str = ""
+
+
+VIDEO_MODELS = {
+    "wan22-5b": VideoModel("Wan 2.2 · 5B", "wan2.2_ti2v_5B_fp16.safetensors",
+                           "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "wan2.2_vae.safetensors", "wan", 24, 5, 18.1),
+    "ltx25-distilled": VideoModel("LTX-2.5 Distilled", "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
+                                  "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
+                                  "ltx-2.5-video-vae-bf16.safetensors", "ltxv", 16, 10, 39.7,
+                                  "ltx-2.5-audio-vae-bf16.safetensors",
+                                  "ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors"),
+}
 DEFAULT_DURATION = 3
-MAX_DURATION = 5
 
 
 def installed_models(specs=MODELS):
@@ -55,7 +75,9 @@ def installed_models(specs=MODELS):
     encoders = folder_paths.get_filename_list("text_encoders")
     vaes = folder_paths.get_filename_list("vae")
     return {key: model.label for key, model in specs.items()
-            if model.checkpoint in checkpoints and model.encoder in encoders and model.vae in vaes}
+            if model.checkpoint in checkpoints and model.encoder in encoders and model.vae in vaes
+            and (not isinstance(model, VideoModel) or not model.audio_vae or
+                 (model.audio_vae in vaes and model.upscaler in folder_paths.get_filename_list("latent_upscale_models")))}
 
 
 def node(kind, **inputs):
@@ -63,7 +85,9 @@ def node(kind, **inputs):
 
 
 def video_workflow(prompt, spec, seed, run_id, session_id, duration):
-    frames = duration * 24
+    frames = duration * spec.fps
+    if spec.clip_type == "ltxv":
+        return ltx_workflow(prompt, spec, seed, run_id, session_id, frames, duration)
     return {
         "1": node("UNETLoader", unet_name=spec.checkpoint, weight_dtype="default"),
         "2": node("CLIPLoader", clip_name=spec.encoder, type=spec.clip_type, device="default"),
@@ -77,8 +101,49 @@ def video_workflow(prompt, spec, seed, run_id, session_id, duration):
                   seed=seed, steps=20, cfg=5, sampler_name="uni_pc", scheduler="simple", denoise=1),
         "9": node("VAEDecode", samples=["8", 0], vae=["3", 0]),
         "10": node("ImageFromBatch", image=["9", 0], batch_index=0, length=frames),
-        "11": node("CreateVideo", images=["10", 0], fps=24),
+        "11": node("CreateVideo", images=["10", 0], fps=spec.fps),
         "12": node("ImageMagicSaveSessionVideo", video=["11", 0], session_id=session_id, run_id=run_id),
+    }
+
+
+def ltx_workflow(prompt, spec, seed, run_id, session_id, frames, duration):
+    # Both passes use 32-pixel latent blocks. Refine to 832 × 512, then center-crop to 480.
+    return {
+        "model": node("UNETLoader", unet_name=spec.checkpoint, weight_dtype="default"),
+        "encoder": node("CLIPLoader", clip_name=spec.encoder, type=spec.clip_type, device="default"),
+        "vae": node("VAELoader", vae_name=spec.vae),
+        "audio_vae": node("VAELoader", vae_name=spec.audio_vae),
+        "upscaler": node("LatentUpscaleModelLoader", model_name=spec.upscaler),
+        "positive": node("CLIPTextEncode", clip=["encoder", 0], text=prompt),
+        "negative": node("CLIPTextEncode", clip=["encoder", 0], text="pc game, console game, video game, cartoon, childish, ugly"),
+        "conditioning": node("LTXVConditioning", positive=["positive", 0], negative=["negative", 0], frame_rate=spec.fps),
+        "guider": node("LTXVDualCFGGuider", model=["model", 0], positive=["conditioning", 0],
+                       negative=["conditioning", 1], video_cfg=1, audio_cfg=1),
+        "video_latent": node("EmptyLTXVLatentVideo", width=416, height=256, length=frames + 1, batch_size=1),
+        "audio_latent": node("LTXVEmptyLatentAudio", audio_vae=["audio_vae", 0], frames_number=frames + 1,
+                             frame_rate=spec.fps, batch_size=1),
+        "latent": node("LTXVConcatAVLatent", video_latent=["video_latent", 0], audio_latent=["audio_latent", 0]),
+        "noise": node("RandomNoise", noise_seed=seed),
+        "sampler": node("KSamplerSelect", sampler_name="euler_ancestral"),
+        "schedule": node("ManualSigmas", sigmas="1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0"),
+        "sample": node("SamplerCustomAdvanced", noise=["noise", 0], guider=["guider", 0], sampler=["sampler", 0],
+                       sigmas=["schedule", 0], latent_image=["latent", 0]),
+        "coarse": node("LTXVSeparateAVLatent", av_latent=["sample", 0]),
+        "upscale": node("LTXVLatentUpsampler", samples=["coarse", 0], upscale_model=["upscaler", 0], vae=["vae", 0]),
+        "refine_latent": node("LTXVConcatAVLatent", video_latent=["upscale", 0], audio_latent=["coarse", 1]),
+        "refine_noise": node("RandomNoise", noise_seed=42),
+        "refine_schedule": node("ManualSigmas", sigmas="0.85, 0.7250, 0.4219, 0.0"),
+        "refine": node("SamplerCustomAdvanced", noise=["refine_noise", 0], guider=["guider", 0], sampler=["sampler", 0],
+                       sigmas=["refine_schedule", 0], latent_image=["refine_latent", 0]),
+        "final": node("LTXVSeparateAVLatent", av_latent=["refine", 0]),
+        "decode": node("VAEDecodeTiled", samples=["final", 0], vae=["vae", 0], tile_size=224, overlap=32,
+                       temporal_size=24, temporal_overlap=8),
+        "crop": node("ImageCrop", image=["decode", 0], width=832, height=480, x=0, y=16),
+        "frames": node("ImageFromBatch", image=["crop", 0], batch_index=0, length=frames),
+        "audio": node("LTXVAudioVAEDecode", samples=["final", 1], audio_vae=["audio_vae", 0]),
+        "trim": node("TrimAudioDuration", audio=["audio", 0], start_index=0, duration=duration),
+        "video": node("CreateVideo", images=["frames", 0], fps=spec.fps, audio=["trim", 0]),
+        "12": node("ImageMagicSaveSessionVideo", video=["video", 0], session_id=session_id, run_id=run_id),
     }
 
 
@@ -263,6 +328,14 @@ async def models(request):
     return web.json_response(installed_models(specs))
 
 
+@routes.get("/studio/api/video-models")
+async def video_models(request):
+    installed = installed_models(VIDEO_MODELS)
+    return web.json_response({key: {"label": spec.label, "fps": spec.fps, "max_duration": spec.max_duration,
+                                    "download_gb": spec.download_gb, "installed": key in installed}
+                              for key, spec in VIDEO_MODELS.items()})
+
+
 @routes.post("/studio/api/generate")
 async def generate(request):
     body = await request.json()
@@ -327,8 +400,9 @@ async def submit(request, prompt, model, parent=None, *, session, seed=None, kin
     output_prefix = (relative / run_id).as_posix()
     reference = (relative / source).as_posix() if source else None
     if kind == "video":
-        if type(duration) is not int or not 1 <= duration <= MAX_DURATION:
-            raise web.HTTPBadRequest(text=f"Choose a playback length from 1 to {MAX_DURATION} seconds.")
+        maximum = specs[model].max_duration
+        if type(duration) is not int or not 1 <= duration <= maximum:
+            raise web.HTTPBadRequest(text=f"Choose a playback length from 1 to {maximum} seconds.")
         info.update(kind="video", duration=duration, session_id=session.id)
         graph = video_workflow(prompt, specs[model], seed, run_id, session.id, duration)
     else:

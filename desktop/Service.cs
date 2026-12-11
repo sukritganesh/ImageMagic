@@ -28,6 +28,14 @@ namespace ImageMagic
         public double seconds { get; set; }
         public string Root { get { return original ?? file; } }
     }
+    internal class VideoModel
+    {
+        public string label { get; set; }
+        public int fps { get; set; }
+        public int max_duration { get; set; }
+        public double download_gb { get; set; }
+        public bool installed { get; set; }
+    }
     internal class Snapshot
     {
         public string destination { get; set; }

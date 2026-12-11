@@ -145,10 +145,10 @@ class Studio(Gtk.Application):
             if proc.wait():
                 raise RuntimeError(f"Setup stopped. See {DATA / 'setup.log'}.")
 
-    def install_video(self):
+    def install_video(self, option):
         error = ""
         try:
-            self.install_models("--wan-video")
+            self.install_models(option)
         except (OSError, RuntimeError) as exc:
             error = str(exc)
         GLib.idle_add(self.video_setup_finished, error)
@@ -182,14 +182,15 @@ class Studio(Gtk.Application):
         if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
             action = decision.get_navigation_action()
             uri = urlsplit(action.get_request().get_uri())
-            if (uri.scheme == "http" and uri.netloc == self.origin and uri.path == "/studio/install-wan"
+            if (uri.scheme == "http" and uri.netloc == self.origin and uri.path in ("/studio/install-wan", "/studio/install-ltx")
                     and action.is_user_gesture() and not self.busy):
                 decision.ignore()
                 self.busy = True
-                self.heading.set_text("Installing Wan 2.2 · 5B")
+                ltx = uri.path == "/studio/install-ltx"
+                self.heading.set_text("Installing LTX-2.5 Distilled" if ltx else "Installing Wan 2.2 · 5B")
                 self.message.set_text("Downloading and verifying video model files…")
                 self.stack.set_visible_child_name("startup")
-                threading.Thread(target=self.install_video, daemon=True).start()
+                threading.Thread(target=self.install_video, args=("--ltx-video" if ltx else "--wan-video",), daemon=True).start()
                 return True
             if uri.scheme != "http" or uri.netloc != self.origin or uri.path not in (HOME_PAGE, GALLERY_PAGE):
                 decision.ignore()

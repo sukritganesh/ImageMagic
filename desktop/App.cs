@@ -11,7 +11,7 @@ using System.Windows;
 
 [assembly: AssemblyTitle("ImageMagic")]
 [assembly: AssemblyProduct("ImageMagic")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 namespace ImageMagic
 {
@@ -53,12 +53,12 @@ namespace ImageMagic
                 || !File.Exists(Path.Combine(models, @"diffusion_models\flux-2-klein-4b-fp8.safetensors"));
         }
 
-        internal static Task Install(bool video = false)
+        internal static Task Install(string option = null)
         {
             return Task.Run(() =>
             {
                 var info = new ProcessStartInfo("powershell.exe",
-                    "-NoProfile -ExecutionPolicy RemoteSigned -File \"" + Path.Combine(Root, "setup.ps1") + "\"" + (video ? " -WanVideo" : ""));
+                    "-NoProfile -ExecutionPolicy RemoteSigned -File \"" + Path.Combine(Root, "setup.ps1") + "\"" + (option == null ? "" : " " + option));
                 info.WorkingDirectory = Root;
                 using (var process = Process.Start(info))
                 {

@@ -16,9 +16,9 @@ The first time you open the updated studio, it registers existing named sessions
 
 **Linux Mint 22 and Ubuntu 24.04 with NVIDIA**
 
-Download **imagemagic-studio_1.3.0_amd64.deb** from [GitHub releases](https://github.com/sukritganesh/ImageMagic/releases). In the download folder run `sudo apt install ./imagemagic-studio_1.3.0_amd64.deb`. Open **ImageMagic** from your applications menu and choose **Download and start**. A per-user tarball, source launcher, optional models, backup paths, and uninstall instructions are in the [Linux setup guide](docs/LINUX-SETUP.md).
+Download **imagemagic-studio_1.4.0_amd64.deb** from [GitHub releases](https://github.com/sukritganesh/ImageMagic/releases). In the download folder run `sudo apt install ./imagemagic-studio_1.4.0_amd64.deb`. Open **ImageMagic** from your applications menu and choose **Download and start**. A per-user tarball, source launcher, optional models, backup paths, and uninstall instructions are in the [Linux setup guide](docs/LINUX-SETUP.md).
 
-**Windows installer:** Download **ImageMagic-Setup-1.3.0.exe** from the [GitHub releases](https://github.com/sukritganesh/ImageMagic/releases), run it, and open **ImageMagic** from Start. Choose **Download and start** on first launch to install the default models. To upgrade v1.0.0, close the studio and run the installer in the same folder. Allow 25 GB of free space. See the [Windows setup guide](docs/WINDOWS-SETUP.md) for first-run instructions, optional models, and uninstall behavior.
+**Windows installer:** Download **ImageMagic-Setup-1.4.0.exe** from the [GitHub releases](https://github.com/sukritganesh/ImageMagic/releases), run it, and open **ImageMagic** from Start. Choose **Download and start** on first launch to install the default models. To upgrade v1.0.0, close the studio and run the installer in the same folder. Allow 25 GB of free space. See the [Windows setup guide](docs/WINDOWS-SETUP.md) for first-run instructions, optional models, and uninstall behavior.
 
 ### Install from source on Windows
 
@@ -59,7 +59,14 @@ See how the three Klein configurations and Z-Image-Turbo handled the same eight 
 
 ## Generate a video
 
-Open a session and choose **Video** in the first dropdown. Choose **Download Wan 2.2 · 5B (18.1 GB)** on first use. Select a playback length from **1 to 5 seconds** (default **3 seconds**), describe the scene and its motion, and choose **Generate video**. Each clip is a silent 832 × 480 H.264 MP4 at 24 fps. Open its gallery card to play it, read the prompt, or move it to trash. Instruction edits are available for still images.
+Open a session, choose **Video** in the first dropdown, then choose a model and playback length. Both models generate 832 × 480 H.264 MP4s and default to 3 seconds.
+
+| Model | Length | Frame rate | Audio | Optional download |
+| --- | --- | --- | --- | --- |
+| Wan 2.2 · 5B | 1–5 seconds | 24 fps | Silent | 18.1 GB |
+| LTX-2.5 Distilled (8-bit) | 1–10 seconds | 16 fps | Generated with the scene | 39.7 GB |
+
+If the selected model needs downloading, use the download button. LTX requires approved access to [Lightricks/LTX-2.5 on Hugging Face](https://huggingface.co/Lightricks/LTX-2.5). Describe the scene and its motion, add sound cues for LTX if desired, and choose **Generate video**. Open the gallery card to play the clip.
 
 ![Video details in the Linux studio with a playable five-second alpine lake clip](docs/linux-video.webp)
 
